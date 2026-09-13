@@ -9,3 +9,5 @@ target/
 
 # Maven wrapper jar
 .mvn/wrapper/maven-wrapper.jar
+#DB
+src/main/resources/application.properties
