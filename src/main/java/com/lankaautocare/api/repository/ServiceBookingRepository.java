@@ -1,0 +1,9 @@
+package com.lankaautocare.api.repository;
+
+import com.lankaautocare.api.entity.ServiceBooking;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface ServiceBookingRepository extends JpaRepository<ServiceBooking, Long> {
+}

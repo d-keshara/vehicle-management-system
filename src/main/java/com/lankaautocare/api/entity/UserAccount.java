@@ -2,7 +2,6 @@ package com.lankaautocare.api.entity;
 
 import jakarta.persistence.*;
 import lombok.Data;
-import java.time.LocalDateTime;
 
 @Entity
 @Data
@@ -11,23 +10,17 @@ public class UserAccount {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long accountID;
+    private Long id;
 
     @Column(nullable = false, unique = true)
     private String username;
 
     @Column(nullable = false)
-    private String passwordHash;
+    private String password;
 
     @Column(nullable = false)
-    private String roleAssigned; // e.g., ADMIN, CASHIER, TECHNICIAN
+    private String role; // e.g., "CASHIER", "MANAGER", "TECHNICIAN"
 
-    private String status = "ACTIVE";
-
-    private LocalDateTime createdAt;
-
-    @PrePersist
-    protected void onCreate() {
-        createdAt = LocalDateTime.now();
-    }
+    @Column(nullable = false)
+    private String fullName;
 }
