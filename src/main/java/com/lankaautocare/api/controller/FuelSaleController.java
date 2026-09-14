@@ -1,0 +1,31 @@
+package com.lankaautocare.api.controller;
+
+import com.lankaautocare.api.entity.FuelSale;
+import com.lankaautocare.api.service.FuelSaleService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/fuel")
+@CrossOrigin(origins = "*")
+public class FuelSaleController {
+
+    @Autowired
+    private FuelSaleService fuelSaleService;
+
+    // 1. CREATE: Record new fuel sale
+    @PostMapping
+    public ResponseEntity<FuelSale> recordSale(@RequestBody FuelSale fuelSale) {
+        FuelSale savedSale = fuelSaleService.recordSale(fuelSale);
+        return ResponseEntity.ok(savedSale);
+    }
+
+    // 2. READ: Get all fuel sales
+    @GetMapping
+    public ResponseEntity<List<FuelSale>> getAllSales() {
+        return ResponseEntity.ok(fuelSaleService.getAllSales());
+    }
+}
