@@ -17,7 +17,7 @@ public class FuelSale {
     private String fuelType;
 
     @Column(name = "pump_number", nullable = false)
-    private Integer pumpNumber; // Added this back in!
+    private Integer pumpNumber;
 
     @Column(nullable = false)
     private Double litersPumped;

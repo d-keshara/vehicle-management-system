@@ -24,4 +24,15 @@ public class ServiceBooking {
 
     @Column(nullable = false)
     private String status = "PENDING";
+
+    // Brought in from main for future Staff Rostering
+    private Long assignedTechnicianID;
+    private String assignedServiceBay;
+
+    private LocalDateTime createdAt;
+
+    @PrePersist
+    protected void onCreate() {
+        createdAt = LocalDateTime.now();
+    }
 }

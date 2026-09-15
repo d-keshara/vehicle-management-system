@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Service
 public class FuelSaleService {
@@ -37,5 +38,10 @@ public class FuelSaleService {
         // 4. Timestamp and save the official transaction
         sale.setSaleDate(LocalDateTime.now());
         return fuelSaleRepository.save(sale);
+    }
+
+    // Fetch all fuel transactions
+    public List<FuelSale> getAllSales() {
+        return fuelSaleRepository.findAll();
     }
 }
