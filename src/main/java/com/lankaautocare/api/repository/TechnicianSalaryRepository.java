@@ -6,4 +6,7 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public interface TechnicianSalaryRepository extends JpaRepository<TechnicianSalary, Long> {
+
+    // Checks if a salary was already processed for this technician in this specific month
+    boolean existsByTechnicianEmailAndMonth(String technicianEmail, String month);
 }

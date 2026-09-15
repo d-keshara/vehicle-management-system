@@ -16,19 +16,16 @@ public class FuelSaleController {
     @Autowired
     private FuelSaleService fuelSaleService;
 
-    // 1. CREATE: Record new fuel sale with stock deduction
     @PostMapping("/sell")
     public ResponseEntity<?> recordSale(@RequestBody FuelSale sale) {
         try {
             FuelSale completedSale = fuelSaleService.processFuelSale(sale);
             return ResponseEntity.ok(completedSale);
         } catch (RuntimeException e) {
-            // Returns a 400 Bad Request if stock is too low or tank is missing
             return ResponseEntity.badRequest().body(e.getMessage());
         }
     }
 
-    // 2. READ: Get all fuel sales
     @GetMapping
     public ResponseEntity<List<FuelSale>> getAllSales() {
         return ResponseEntity.ok(fuelSaleService.getAllSales());

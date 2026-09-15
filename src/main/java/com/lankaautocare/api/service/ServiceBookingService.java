@@ -5,6 +5,7 @@ import com.lankaautocare.api.repository.ServiceBookingRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -43,5 +44,21 @@ public class ServiceBookingService {
         // 3. Update booking status
         booking.setStatus("COMPLETED");
         return serviceBookingRepository.save(booking);
+    }
+
+    // SPRINT 2: Update live workshop status (e.g., IN_BAY, WASHING)
+    public ServiceBooking updateJobStatus(Long bookingId, String newStatus) {
+        ServiceBooking booking = serviceBookingRepository.findById(bookingId)
+                .orElseThrow(() -> new RuntimeException("Booking not found with ID: " + bookingId));
+
+        booking.setStatus(newStatus.toUpperCase());
+        return serviceBookingRepository.save(booking);
+    }
+
+    // SPRINT 2: Fetch only active jobs for the workshop floor dashboard
+    public List<ServiceBooking> getActiveWorkshopJobs() {
+        // Excludes PENDING and COMPLETED
+        List<String> activeStates = Arrays.asList("IN_BAY", "INSPECTING", "WASHING");
+        return serviceBookingRepository.findByStatusIn(activeStates);
     }
 }

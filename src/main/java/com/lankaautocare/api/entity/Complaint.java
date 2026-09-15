@@ -13,17 +13,19 @@ public class Complaint {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long ticketId;
 
-    @Column(nullable = false)
-    private String customerName;
+    // NEW: Relational link to the CustomerProfile table
+    @ManyToOne
+    @JoinColumn(name = "customer_id", nullable = false)
+    private CustomerProfile customer;
 
     @Column(nullable = false, length = 500)
     private String issueDescription;
 
     @Column(nullable = false)
-    private String status; // "OPEN", "IN_PROGRESS", "RESOLVED"
+    private String status;
 
     @Column(nullable = true)
-    private String assignedStaff; // Can be null until a manager assigns it
+    private String assignedStaff;
 
     @Column(nullable = false, updatable = false)
     private LocalDateTime dateReported;
@@ -32,7 +34,7 @@ public class Complaint {
     protected void onCreate() {
         this.dateReported = LocalDateTime.now();
         if (this.status == null) {
-            this.status = "OPEN"; // Default status when a customer logs an issue
+            this.status = "OPEN";
         }
     }
 }

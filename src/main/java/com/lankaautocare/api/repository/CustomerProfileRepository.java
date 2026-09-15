@@ -6,4 +6,7 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public interface CustomerProfileRepository extends JpaRepository<CustomerProfile, Long> {
+
+    boolean existsByEmail(String email);
+
 }
