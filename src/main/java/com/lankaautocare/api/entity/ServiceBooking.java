@@ -14,17 +14,18 @@ public class ServiceBooking {
     private Long bookingID;
 
     @Column(nullable = false)
-    private String vehicleRegNo; // Links to CustomerProfile
+    private String vehicleRegNo;
 
     @Column(nullable = false)
-    private String servicePackage; // e.g., Full Service, Oil Change
+    private String servicePackage;
 
     @Column(nullable = false)
     private LocalDateTime preferredDate;
 
-    private String status = "PENDING"; // PENDING, CONFIRMED, IN_PROGRESS, COMPLETED
+    @Column(nullable = false)
+    private String status = "PENDING";
 
-    // These will be updated later by the Service Manager (PBI-06)
+    // Brought in from main for future Staff Rostering
     private Long assignedTechnicianID;
     private String assignedServiceBay;
 

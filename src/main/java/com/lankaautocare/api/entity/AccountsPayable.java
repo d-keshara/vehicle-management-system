@@ -1,0 +1,50 @@
+package com.lankaautocare.api.entity;
+
+import jakarta.persistence.*;
+import lombok.Data;
+import java.time.LocalDate;
+
+@Entity
+@Data
+@Table(name = "accounts_payable")
+public class AccountsPayable {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long invoiceId;
+
+    @Column(nullable = false)
+    private String supplierName;
+
+    @Column(nullable = false)
+    private String supplyCategory; // e.g., "FUEL", "SPARE_PARTS"
+
+    @Column(nullable = false)
+    private Double totalInvoiceAmount;
+
+    @Column(nullable = false)
+    private Double amountPaid;
+
+    @Column(nullable = false)
+    private String status; // "UNPAID", "PARTIAL", "PAID"
+
+    @Column(nullable = false)
+    private LocalDate dueDate;
+
+    // This intercepts the save/update process to automatically do the math and set the status
+    @PrePersist
+    @PreUpdate
+    protected void calculateStatus() {
+        if (this.amountPaid == null) {
+            this.amountPaid = 0.0;
+        }
+
+        if (this.amountPaid >= this.totalInvoiceAmount) {
+            this.status = "PAID";
+        } else if (this.amountPaid > 0) {
+            this.status = "PARTIAL";
+        } else {
+            this.status = "UNPAID";
+        }
+    }
+}

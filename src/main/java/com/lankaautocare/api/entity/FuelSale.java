@@ -2,7 +2,6 @@ package com.lankaautocare.api.entity;
 
 import jakarta.persistence.*;
 import lombok.Data;
-import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
@@ -12,24 +11,20 @@ public class FuelSale {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long saleID;
+    private Long saleId;
 
     @Column(nullable = false)
-    private String fuelType; // e.g., Petrol 92, Super Diesel
+    private String fuelType;
 
-    @Column(nullable = false)
+    @Column(name = "pump_number", nullable = false)
     private Integer pumpNumber;
 
     @Column(nullable = false)
-    private BigDecimal quantityLiters;
+    private Double litersPumped;
 
     @Column(nullable = false)
-    private BigDecimal totalAmount;
+    private Double totalCost;
 
-    private LocalDateTime transactionTime;
-
-    @PrePersist
-    protected void onCreate() {
-        transactionTime = LocalDateTime.now();
-    }
+    @Column(nullable = true)
+    private LocalDateTime saleDate;
 }

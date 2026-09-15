@@ -1,6 +1,7 @@
 package com.lankaautocare.api.controller;
 
 import com.lankaautocare.api.entity.ServiceBooking;
+import com.lankaautocare.api.dto.ServiceCompletionRequest;
 import com.lankaautocare.api.service.ServiceBookingService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -27,5 +28,15 @@ public class ServiceBookingController {
     @GetMapping
     public ResponseEntity<List<ServiceBooking>> getAllBookings() {
         return ResponseEntity.ok(serviceBookingService.getAllBookings());
+    }
+
+    // 3. UPDATE: Complete service and deduct parts (Sprint 2)
+    @PutMapping("/{id}/complete")
+    public ResponseEntity<ServiceBooking> completeBooking(
+            @PathVariable Long id,
+            @RequestBody ServiceCompletionRequest request) {
+
+        ServiceBooking updatedBooking = serviceBookingService.completeService(id, request.getPartsUsed());
+        return ResponseEntity.ok(updatedBooking);
     }
 }

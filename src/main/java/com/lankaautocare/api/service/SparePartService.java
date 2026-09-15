@@ -13,13 +13,26 @@ public class SparePartService {
     @Autowired
     private SparePartRepository sparePartRepository;
 
-    // Add a new spare part to inventory
-    public SparePart addSparePart(SparePart sparePart) {
-        return sparePartRepository.save(sparePart);
+    // CREATE: Add new part
+    public SparePart addPart(SparePart part) {
+        return sparePartRepository.save(part);
     }
 
-    // Fetch all spare parts
-    public List<SparePart> getAllSpareParts() {
+    // READ: Get all parts
+    public List<SparePart> getAllParts() {
         return sparePartRepository.findAll();
+    }
+
+    // SPRINT 2: Deduct stock automatically
+    public void deductStock(Long partId, int quantityUsed) {
+        SparePart part = sparePartRepository.findById(partId)
+                .orElseThrow(() -> new RuntimeException("Part not found with ID: " + partId));
+
+        if (part.getCurrentStock() < quantityUsed) {
+            throw new RuntimeException("Insufficient stock for part: " + part.getName());
+        }
+
+        part.setCurrentStock(part.getCurrentStock() - quantityUsed);
+        sparePartRepository.save(part);
     }
 }
