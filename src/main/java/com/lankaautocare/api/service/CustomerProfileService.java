@@ -13,12 +13,14 @@ public class CustomerProfileService {
     @Autowired
     private CustomerProfileRepository customerProfileRepository;
 
-    // Register a new customer and vehicle
+    // Register a new customer with validation
     public CustomerProfile registerCustomer(CustomerProfile customer) {
+        if (customerProfileRepository.existsByEmail(customer.getEmail())) {
+            throw new RuntimeException("Error: A customer with this email already exists.");
+        }
         return customerProfileRepository.save(customer);
     }
 
-    // Fetch all registered customers
     public List<CustomerProfile> getAllCustomers() {
         return customerProfileRepository.findAll();
     }

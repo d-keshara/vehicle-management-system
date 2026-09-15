@@ -1,6 +1,8 @@
 package com.lankaautocare.api.controller;
 
 import com.lankaautocare.api.entity.TechnicianSalary;
+import com.lankaautocare.api.repository.TechnicianSalaryRepository;
+import com.lankaautocare.api.service.EmailService;
 import com.lankaautocare.api.service.SalaryService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -16,6 +18,13 @@ public class SalaryController {
 
     @Autowired
     private SalaryService salaryService;
+
+    @Autowired
+    private EmailService emailService;
+
+    // NEW: Inject the repository to pull the dynamic email and name from the database
+    @Autowired
+    private TechnicianSalaryRepository technicianSalaryRepository;
 
     // 1. Calculate and save a new salary record
     @PostMapping("/process")
@@ -33,5 +42,35 @@ public class SalaryController {
         headers.setContentDispositionFormData("attachment", "Payslip_" + salaryId + ".pdf");
 
         return new ResponseEntity<>(pdfBytes, headers, HttpStatus.OK);
+    }
+
+    // 3. Trigger the automated email with the PDF attached (Dynamic Version)
+    @PostMapping("/{salaryId}/send-email")
+    public ResponseEntity<String> sendPaySlipEmail(@PathVariable Long salaryId) {
+        try {
+            // 1. Fetch the exact salary record from the database
+            TechnicianSalary salary = technicianSalaryRepository.findById(salaryId)
+                    .orElseThrow(() -> new RuntimeException("Salary record not found"));
+
+            // 2. Pull the actual email and name you saved in the POST request
+            String targetEmail = salary.getTechnicianEmail();
+            String technicianName = salary.getTechnicianName();
+
+            // 3. Generate the enterprise PDF in memory
+            byte[] pdfBytes = salaryService.generatePaySlipPdf(salaryId);
+
+            // 4. Dispatch the dynamic email
+            emailService.sendEmailWithAttachment(
+                    targetEmail,
+                    "Official Pay Slip - LankaAutoCare",
+                    "Hello " + technicianName + ",\n\nPlease find your official automated pay slip attached for the current billing cycle.\n\nThank you,\nLankaAutoCare Management",
+                    pdfBytes,
+                    "LankaAutoCare_Payslip_" + salaryId + ".pdf"
+            );
+
+            return ResponseEntity.ok("Email dispatched successfully to " + targetEmail);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Failed to send email: " + e.getMessage());
+        }
     }
 }

@@ -39,4 +39,19 @@ public class ServiceBookingController {
         ServiceBooking updatedBooking = serviceBookingService.completeService(id, request.getPartsUsed());
         return ResponseEntity.ok(updatedBooking);
     }
+    // 4. UPDATE: Live workshop status tracking
+    @PutMapping("/{id}/status")
+    public ResponseEntity<ServiceBooking> updateLiveStatus(
+            @PathVariable Long id,
+            @RequestParam String status) {
+
+        ServiceBooking updatedBooking = serviceBookingService.updateJobStatus(id, status);
+        return ResponseEntity.ok(updatedBooking);
+    }
+
+    // 5. READ: Get active jobs for the live dashboard
+    @GetMapping("/active-jobs")
+    public ResponseEntity<List<ServiceBooking>> getActiveJobs() {
+        return ResponseEntity.ok(serviceBookingService.getActiveWorkshopJobs());
+    }
 }

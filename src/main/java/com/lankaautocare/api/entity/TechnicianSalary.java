@@ -16,6 +16,10 @@ public class TechnicianSalary {
     @Column(nullable = false)
     private String technicianName;
 
+    // NEW FIELD: Store the technician's email for automated dispatch
+    @Column(nullable = false)
+    private String technicianEmail;
+
     @Column(nullable = false)
     private Double hoursWorked;
 
