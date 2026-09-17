@@ -11,7 +11,7 @@ import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/payables")
-@CrossOrigin(origins = "*")
+@CrossOrigin(origins = "http://localhost:3000") // Securely locked to your Next.js port
 public class AccountsPayableController {
 
     @Autowired
@@ -20,6 +20,7 @@ public class AccountsPayableController {
     // Log a new invoice from a supplier
     @PostMapping("/add")
     public ResponseEntity<AccountsPayable> addInvoice(@RequestBody AccountsPayable invoice) {
+        // The @PrePersist in the entity will automatically handle amountPaid = 0.0 and status = "UNPAID"
         return ResponseEntity.ok(accountsPayableRepository.save(invoice));
     }
 
@@ -32,10 +33,23 @@ public class AccountsPayableController {
     // Make a payment against an invoice
     @PutMapping("/{invoiceId}/pay")
     public ResponseEntity<?> makePayment(@PathVariable Long invoiceId, @RequestParam Double paymentAmount) {
+
+        // 1. DEFENSIVE CHECK: Prevent zero or negative payments
+        if (paymentAmount <= 0) {
+            return ResponseEntity.badRequest().body("Payment amount must be greater than zero.");
+        }
+
         Optional<AccountsPayable> invoiceOpt = accountsPayableRepository.findById(invoiceId);
 
         if (invoiceOpt.isPresent()) {
             AccountsPayable invoice = invoiceOpt.get();
+
+            // 2. DEFENSIVE CHECK: Prevent overpayment
+            double remainingBalance = invoice.getTotalInvoiceAmount() - invoice.getAmountPaid();
+            if (paymentAmount > remainingBalance) {
+                return ResponseEntity.badRequest().body("Payment exceeds the remaining balance of Rs. " + remainingBalance);
+            }
+
             // Add the new payment to the existing paid amount
             invoice.setAmountPaid(invoice.getAmountPaid() + paymentAmount);
 

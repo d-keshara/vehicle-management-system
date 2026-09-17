@@ -44,6 +44,13 @@ public class SalaryController {
         return new ResponseEntity<>(pdfBytes, headers, HttpStatus.OK);
     }
 
+    // Add this right under your other endpoints in SalaryController.java
+    @GetMapping
+    public ResponseEntity<Iterable<TechnicianSalary>> getAllSalaries() {
+        return ResponseEntity.ok(technicianSalaryRepository.findAll());
+    }
+
+
     // 3. Trigger the automated email with the PDF attached (Dynamic Version)
     @PostMapping("/{salaryId}/send-email")
     public ResponseEntity<String> sendPaySlipEmail(@PathVariable Long salaryId) {
