@@ -17,11 +17,14 @@ public class StaffShift {
     private String staffName;
 
     @Column(nullable = false)
-    private String role; // e.g., "TECHNICIAN", "CASHIER"
+    private String role; // e.g., "TECHNICIAN", "FUEL_SUPERVISOR"
 
     @Column(nullable = false)
     private LocalDate shiftDate;
 
     @Column(nullable = false)
-    private String shiftType; // e.g., "MORNING", "EVENING", "FULL_DAY"
+    private String shiftType; // "MORNING", "AFTERNOON", "NIGHT"
+
+    @Column(nullable = false)
+    private String status = "SCHEDULED"; // "SCHEDULED", "COMPLETED", "ABSENT"
 }

@@ -41,4 +41,20 @@ public class FuelSaleService {
         sale.setSaleDate(LocalDateTime.now());
         return fuelSaleRepository.save(sale);
     }
+    // 3. DELETE: Remove sale and restore inventory
+    @Transactional
+    public void deleteFuelSale(Long saleId) {
+        FuelSale sale = fuelSaleRepository.findById(saleId)
+                .orElseThrow(() -> new RuntimeException("Error: Sale record not found."));
+
+        FuelTank tank = fuelTankRepository.findByFuelType(sale.getFuelType())
+                .orElseThrow(() -> new RuntimeException("Error: Master tank not found for " + sale.getFuelType()));
+
+        // Reverse the stock deduction
+        tank.setCurrentStock(tank.getCurrentStock() + sale.getLitersPumped());
+        fuelTankRepository.save(tank);
+
+        // Delete the transaction record
+        fuelSaleRepository.delete(sale);
+    }
 }

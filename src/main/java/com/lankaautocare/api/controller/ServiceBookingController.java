@@ -39,13 +39,14 @@ public class ServiceBookingController {
         ServiceBooking updatedBooking = serviceBookingService.completeService(id, request.getPartsUsed());
         return ResponseEntity.ok(updatedBooking);
     }
-    // 4. UPDATE: Live workshop status tracking
+    // 4. UPDATE: Live workshop status tracking with Technician Assignment
     @PutMapping("/{id}/status")
     public ResponseEntity<ServiceBooking> updateLiveStatus(
             @PathVariable Long id,
-            @RequestParam String status) {
+            @RequestParam String status,
+            @RequestParam(required = false) Long technicianId) {
 
-        ServiceBooking updatedBooking = serviceBookingService.updateJobStatus(id, status);
+        ServiceBooking updatedBooking = serviceBookingService.updateJobStatus(id, status, technicianId);
         return ResponseEntity.ok(updatedBooking);
     }
 
@@ -53,5 +54,15 @@ public class ServiceBookingController {
     @GetMapping("/active-jobs")
     public ResponseEntity<List<ServiceBooking>> getActiveJobs() {
         return ResponseEntity.ok(serviceBookingService.getActiveWorkshopJobs());
+    }
+    // 6. DELETE: Cancel booking endpoint
+    @DeleteMapping("/{id}")
+    public ResponseEntity<?> cancelBooking(@PathVariable Long id) {
+        try {
+            serviceBookingService.deleteBooking(id);
+            return ResponseEntity.ok().body("Booking successfully cancelled and removed from the queue.");
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
     }
 }

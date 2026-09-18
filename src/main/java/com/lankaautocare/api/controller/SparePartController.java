@@ -16,19 +16,37 @@ public class SparePartController {
     @Autowired
     private SparePartService sparePartService;
 
-    // 1. READ: Fetch all parts for the inventory dashboard
     @GetMapping
     public ResponseEntity<List<SparePart>> getAllParts() {
         return ResponseEntity.ok(sparePartService.getAllParts());
     }
 
-    // 2. CREATE: Add a new spare part to the inventory
     @PostMapping
     public ResponseEntity<SparePart> addPart(@RequestBody SparePart part) {
         return ResponseEntity.ok(sparePartService.addPart(part));
     }
 
-    // 3. UPDATE: Deduct stock when a part is used in a service
+    // NEW: Handle Edit requests from the frontend
+    @PutMapping("/{id}")
+    public ResponseEntity<?> updatePart(@PathVariable Long id, @RequestBody SparePart part) {
+        try {
+            return ResponseEntity.ok(sparePartService.updatePart(id, part));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
+    // NEW: Handle Delete requests from the frontend
+    @DeleteMapping("/{id}")
+    public ResponseEntity<?> deletePart(@PathVariable Long id) {
+        try {
+            sparePartService.deletePart(id);
+            return ResponseEntity.ok().body("Part deleted successfully");
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
     @PutMapping("/{partId}/deduct")
     public ResponseEntity<?> deductStock(@PathVariable Long partId, @RequestParam int quantity) {
         try {

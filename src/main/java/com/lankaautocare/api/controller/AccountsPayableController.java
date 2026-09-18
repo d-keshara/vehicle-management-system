@@ -58,4 +58,14 @@ public class AccountsPayableController {
         }
         return ResponseEntity.badRequest().body("Invoice not found.");
     }
+
+    // --- NEW: DELETE Endpoint to void an invoice ---
+    @DeleteMapping("/{id}")
+    public ResponseEntity<?> voidInvoice(@PathVariable Long id) {
+        if (accountsPayableRepository.existsById(id)) {
+            accountsPayableRepository.deleteById(id);
+            return ResponseEntity.ok().body("Invoice successfully voided and removed from ledger.");
+        }
+        return ResponseEntity.badRequest().body("Error: Invoice not found with ID: " + id);
+    }
 }

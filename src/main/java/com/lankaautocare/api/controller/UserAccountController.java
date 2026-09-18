@@ -12,6 +12,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -32,6 +33,30 @@ public class UserAccountController {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    // GET ALL USERS FOR THE ADMIN DASHBOARD
+    @GetMapping("/all")
+    public ResponseEntity<List<UserAccount>> getAllUsers() {
+        return ResponseEntity.ok(userAccountService.getAllUsers());
+    }
+
+    // UPDATE USER ROLE (Admin Only - With Super Admin Protection)
+    @PutMapping("/{id}/role")
+    public ResponseEntity<?> updateUserRole(@PathVariable Long id, @RequestParam String role) {
+        Optional<UserAccount> userOpt = userAccountRepository.findById(id);
+        if (userOpt.isPresent()) {
+            UserAccount user = userOpt.get();
+
+            // PROTECT THE ROOT SUPER ADMIN FROM BEING DEMOTED
+            if ("superadmin".equals(user.getUsername()) && !"SUPER_ADMIN".equals(role)) {
+                return ResponseEntity.badRequest().body("Security Error: The root Super Admin role cannot be changed.");
+            }
+
+            user.setRole(role);
+            return ResponseEntity.ok(userAccountRepository.save(user));
+        }
+        return ResponseEntity.badRequest().body("User not found.");
+    }
 
     // SPRINT 1: Secure Staff Login
     @PostMapping("/login")

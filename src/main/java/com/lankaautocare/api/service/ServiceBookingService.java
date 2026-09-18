@@ -46,12 +46,23 @@ public class ServiceBookingService {
         return serviceBookingRepository.save(booking);
     }
 
-    // SPRINT 2: Update live workshop status (e.g., IN_BAY, WASHING)
-    public ServiceBooking updateJobStatus(Long bookingId, String newStatus) {
+    // SPRINT 2: Update live workshop status and assign technician
+    public ServiceBooking updateJobStatus(Long bookingId, String newStatus, Long technicianId) {
         ServiceBooking booking = serviceBookingRepository.findById(bookingId)
                 .orElseThrow(() -> new RuntimeException("Booking not found with ID: " + bookingId));
 
         booking.setStatus(newStatus.toUpperCase());
+
+        // Lock the job to the technician who clicked Start
+        if ("IN_PROGRESS".equalsIgnoreCase(newStatus) && technicianId != null) {
+            booking.setAssignedTechnicianID(technicianId);
+        }
+
+        // Release the job if they click Undo
+        if ("PENDING".equalsIgnoreCase(newStatus)) {
+            booking.setAssignedTechnicianID(null);
+        }
+
         return serviceBookingRepository.save(booking);
     }
 
@@ -60,5 +71,12 @@ public class ServiceBookingService {
         // Excludes PENDING and COMPLETED
         List<String> activeStates = Arrays.asList("IN_BAY", "INSPECTING", "WASHING");
         return serviceBookingRepository.findByStatusIn(activeStates);
+    }
+    // 4. DELETE: Cancel a pending service appointment
+    public void deleteBooking(Long bookingId) {
+        if (!serviceBookingRepository.existsById(bookingId)) {
+            throw new RuntimeException("Error: Booking not found with ID: " + bookingId);
+        }
+        serviceBookingRepository.deleteById(bookingId);
     }
 }

@@ -30,4 +30,13 @@ public class FuelSaleController {
     public ResponseEntity<List<FuelSale>> getAllSales() {
         return ResponseEntity.ok(fuelSaleService.getAllSales());
     }
+    @DeleteMapping("/{saleId}")
+    public ResponseEntity<?> deleteSale(@PathVariable Long saleId) {
+        try {
+            fuelSaleService.deleteFuelSale(saleId);
+            return ResponseEntity.ok().body("Sale successfully voided and tank stock restored.");
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
 }
