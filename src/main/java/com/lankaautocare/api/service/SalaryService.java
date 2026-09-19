@@ -21,29 +21,28 @@ public class SalaryService {
     private TechnicianSalaryRepository repository;
 
     public TechnicianSalary calculateAndSaveSalary(TechnicianSalary salary) {
-        // 1. Check for duplicates before saving
+        // ENTERPRISE FIX: Strict duplicate validation to prevent double-payouts
         if (repository.existsByTechnicianEmailAndMonth(salary.getTechnicianEmail(), salary.getMonth())) {
             throw new RuntimeException("Error: Salary for " + salary.getTechnicianName() + " in " + salary.getMonth() + " has already been processed.");
         }
-
-        // 2. If no duplicate is found, proceed with saving
         return repository.save(salary);
     }
 
     public byte[] generatePaySlipPdf(Long salaryId) {
         TechnicianSalary salary = repository.findById(salaryId)
-                .orElseThrow(() -> new RuntimeException("Salary record not found"));
+                .orElseThrow(() -> new RuntimeException("Salary record not found in the ledger."));
 
+        // Use try-with-resources or ensure the ByteArrayOutputStream is handled safely
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        Document document = new Document(PageSize.A4, 30, 30, 40, 40); // Tighter margins for a wider layout
+        Document document = new Document(PageSize.A4, 30, 30, 40, 40);
 
         try {
             PdfWriter.getInstance(document, out);
             document.open();
 
-            // --- 1. BRAND COLORS & TYPOGRAPHY ---
-            Color brandDarkBlue = new Color(26, 37, 47); // Dark Slate
-            Color brandAccentBlue = new Color(41, 128, 185); // Bright Blue
+            // --- BRAND COLORS & TYPOGRAPHY ---
+            Color brandDarkBlue = new Color(26, 37, 47);
+            Color brandAccentBlue = new Color(41, 128, 185);
             Color lightGray = new Color(236, 240, 241);
             Color darkText = new Color(44, 62, 80);
 
@@ -55,7 +54,7 @@ public class SalaryService {
             Font tableHeaderFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 11, Color.WHITE);
             Font totalFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16, brandDarkBlue);
 
-            // --- 2. FULL-WIDTH COLORED HEADER BANNER ---
+            // --- FULL-WIDTH COLORED HEADER BANNER ---
             PdfPTable headerBanner = new PdfPTable(1);
             headerBanner.setWidthPercentage(100);
 
@@ -75,9 +74,9 @@ public class SalaryService {
 
             headerBanner.addCell(bannerCell);
             document.add(headerBanner);
-            document.add(new Paragraph(" ")); // Spacer
+            document.add(new Paragraph(" "));
 
-            // --- 3. COMPANY & DOCUMENT METADATA ---
+            // --- COMPANY & DOCUMENT METADATA ---
             PdfPTable metaTable = new PdfPTable(2);
             metaTable.setWidthPercentage(100);
             metaTable.setSpacingAfter(20);
@@ -110,7 +109,7 @@ public class SalaryService {
             metaTable.addCell(slipInfo);
             document.add(metaTable);
 
-            // --- 4. EMPLOYEE SUMMARY BOX ---
+            // --- EMPLOYEE SUMMARY BOX ---
             PdfPTable empTable = new PdfPTable(2);
             empTable.setWidthPercentage(100);
             empTable.setSpacingAfter(20);
@@ -130,13 +129,12 @@ public class SalaryService {
             empTable.addCell(empRight);
             document.add(empTable);
 
-            // --- 5. FINANCIAL BREAKDOWN TABLE ---
+            // --- FINANCIAL BREAKDOWN TABLE ---
             PdfPTable breakdownTable = new PdfPTable(3);
             breakdownTable.setWidthPercentage(100);
             breakdownTable.setWidths(new float[]{3f, 1.5f, 2f});
             breakdownTable.setSpacingAfter(20);
 
-            // Table Headers
             String[] headers = {"Earnings Description", "Units", "Amount (LKR)"};
             for (String h : headers) {
                 PdfPCell th = new PdfPCell(new Phrase(h, tableHeaderFont));
@@ -147,19 +145,18 @@ public class SalaryService {
                 breakdownTable.addCell(th);
             }
 
-            // Row 1: Base Hours
             breakdownTable.addCell(createCell("Standard Working Hours", normalFont, Element.ALIGN_LEFT));
             breakdownTable.addCell(createCell(salary.getHoursWorked() + " hrs", normalFont, Element.ALIGN_RIGHT));
             breakdownTable.addCell(createCell(String.format("%.2f", salary.getHourlyRate()) + " /hr", normalFont, Element.ALIGN_RIGHT));
 
-            // Row 2: Allowances/Deductions (Static placeholders to look professional)
+            // Static placeholders to maintain a professional layout
             breakdownTable.addCell(createCell("Performance Allowance", normalFont, Element.ALIGN_LEFT));
             breakdownTable.addCell(createCell("-", normalFont, Element.ALIGN_RIGHT));
             breakdownTable.addCell(createCell("0.00", normalFont, Element.ALIGN_RIGHT));
 
             document.add(breakdownTable);
 
-            // --- 6. TOTAL PAYOUT SECTION ---
+            // --- TOTAL PAYOUT SECTION ---
             PdfPTable totalTable = new PdfPTable(2);
             totalTable.setWidthPercentage(100);
             totalTable.setWidths(new float[]{3f, 2f});
@@ -174,6 +171,7 @@ public class SalaryService {
             totalCell.setBorderColor(brandDarkBlue);
             totalCell.setBorderWidth(1.5f);
 
+            // Dynamically pulls the precise total stored in the database
             Paragraph netPay = new Paragraph("NET PAYOUT: Rs. " + String.format("%.2f", salary.getTotalSalary()), totalFont);
             netPay.setAlignment(Element.ALIGN_RIGHT);
             totalCell.addElement(netPay);
@@ -181,8 +179,8 @@ public class SalaryService {
             totalTable.addCell(totalCell);
             document.add(totalTable);
 
-            // --- 7. FOOTER & SIGNATURE ---
-            document.add(new Paragraph("\n\n\n")); // Push signature down
+            // --- FOOTER & SIGNATURE ---
+            document.add(new Paragraph("\n\n\n"));
 
             PdfPTable sigTable = new PdfPTable(3);
             sigTable.setWidthPercentage(100);
@@ -204,20 +202,19 @@ public class SalaryService {
 
             document.add(sigTable);
 
-            // Footer note
             Paragraph footer = new Paragraph("\nThis is a system-generated document and does not require a physical seal.", FontFactory.getFont(FontFactory.HELVETICA, 8, Color.GRAY));
             footer.setAlignment(Element.ALIGN_CENTER);
             document.add(footer);
 
             document.close();
         } catch (DocumentException e) {
-            e.printStackTrace();
+            // ENTERPRISE FIX: Hard fail on PDF rendering errors to notify the controller
+            throw new RuntimeException("CRITICAL ERROR: Failed to render the PDF byte stream. " + e.getMessage());
         }
 
         return out.toByteArray();
     }
 
-    // Helper method to keep table cell creation clean
     private PdfPCell createCell(String content, Font font, int alignment) {
         PdfPCell cell = new PdfPCell(new Phrase(content, font));
         cell.setPadding(10);

@@ -22,51 +22,52 @@ public class SalaryController {
     @Autowired
     private EmailService emailService;
 
-    // NEW: Inject the repository to pull the dynamic email and name from the database
     @Autowired
     private TechnicianSalaryRepository technicianSalaryRepository;
 
-    // 1. Calculate and save a new salary record
     @PostMapping("/process")
-    public ResponseEntity<TechnicianSalary> processSalary(@RequestBody TechnicianSalary salary) {
-        return ResponseEntity.ok(salaryService.calculateAndSaveSalary(salary));
+    public ResponseEntity<?> processSalary(@RequestBody TechnicianSalary salary) {
+        try {
+            return ResponseEntity.ok(salaryService.calculateAndSaveSalary(salary));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
     }
 
-    // 2. Download the official PDF Pay Slip
-    @GetMapping("/{salaryId}/payslip")
-    public ResponseEntity<byte[]> downloadPaySlip(@PathVariable Long salaryId) {
-        byte[] pdfBytes = salaryService.generatePaySlipPdf(salaryId);
-
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_PDF);
-        headers.setContentDispositionFormData("attachment", "Payslip_" + salaryId + ".pdf");
-
-        return new ResponseEntity<>(pdfBytes, headers, HttpStatus.OK);
-    }
-
-    // Add this right under your other endpoints in SalaryController.java
     @GetMapping
     public ResponseEntity<Iterable<TechnicianSalary>> getAllSalaries() {
         return ResponseEntity.ok(technicianSalaryRepository.findAll());
     }
 
+    @GetMapping("/{salaryId}/payslip")
+    public ResponseEntity<?> downloadPaySlip(@PathVariable Long salaryId) {
+        try {
+            byte[] pdfBytes = salaryService.generatePaySlipPdf(salaryId);
 
-    // 3. Trigger the automated email with the PDF attached (Dynamic Version)
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_PDF);
+            headers.setContentDispositionFormData("attachment", "LankaAutoCare_Payslip_" + salaryId + ".pdf");
+
+            return new ResponseEntity<>(pdfBytes, headers, HttpStatus.OK);
+        } catch (RuntimeException e) {
+            // ENTERPRISE FIX: Prevents downloading a corrupted 0-byte file if generation fails
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Failed to construct the PDF document.");
+        }
+    }
+
     @PostMapping("/{salaryId}/send-email")
     public ResponseEntity<String> sendPaySlipEmail(@PathVariable Long salaryId) {
         try {
-            // 1. Fetch the exact salary record from the database
             TechnicianSalary salary = technicianSalaryRepository.findById(salaryId)
-                    .orElseThrow(() -> new RuntimeException("Salary record not found"));
+                    .orElseThrow(() -> new RuntimeException("Salary record not found."));
 
-            // 2. Pull the actual email and name you saved in the POST request
             String targetEmail = salary.getTechnicianEmail();
             String technicianName = salary.getTechnicianName();
 
-            // 3. Generate the enterprise PDF in memory
+            // Intercepts the generated PDF in memory
             byte[] pdfBytes = salaryService.generatePaySlipPdf(salaryId);
 
-            // 4. Dispatch the dynamic email
+            // Enterprise SMTP dispatch
             emailService.sendEmailWithAttachment(
                     targetEmail,
                     "Official Pay Slip - LankaAutoCare",
@@ -77,7 +78,7 @@ public class SalaryController {
 
             return ResponseEntity.ok("Email dispatched successfully to " + targetEmail);
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Failed to send email: " + e.getMessage());
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("SMTP Dispatch Failed: " + e.getMessage());
         }
     }
 }

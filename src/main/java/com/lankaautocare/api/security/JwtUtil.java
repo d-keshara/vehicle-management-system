@@ -12,11 +12,9 @@ import java.util.Date;
 @Component
 public class JwtUtil {
 
-    // Secure random key generator for signing tokens (must be at least 256 bits for HS256)
     private final Key key = Keys.secretKeyFor(SignatureAlgorithm.HS256);
-    private final long expirationMs = 86400000; // 24 hours
+    private final long expirationMs = 86400000;
 
-    // Generate Token
     public String generateToken(String username, String role) {
         return Jwts.builder()
                 .setSubject(username)
@@ -27,12 +25,15 @@ public class JwtUtil {
                 .compact();
     }
 
-    // Extract Username from Token
     public String extractUsername(String token) {
         return getClaims(token).getSubject();
     }
 
-    // Validate Token
+    // NEW: Securely extract the role directly from the verified token signature
+    public String extractRole(String token) {
+        return getClaims(token).get("role", String.class);
+    }
+
     public boolean validateToken(String token) {
         try {
             getClaims(token);

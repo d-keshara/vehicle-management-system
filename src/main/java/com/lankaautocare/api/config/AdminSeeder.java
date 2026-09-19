@@ -20,27 +20,30 @@ public class AdminSeeder implements CommandLineRunner {
 
     @Override
     public void run(String... args) throws Exception {
-        Optional<UserAccount> superAdminOpt = userAccountRepository.findByUsername("superadmin");
-
+        // 1. Seed Hidden Root Super Admin
+        Optional<UserAccount> superAdminOpt = userAccountRepository.findByUsername("root_admin");
         if (superAdminOpt.isEmpty()) {
-            // Create root super admin if completely missing
             UserAccount superAdmin = new UserAccount();
-            superAdmin.setUsername("superadmin");
-            superAdmin.setFullName("Master System Administrator");
-            superAdmin.setEmail("superadmin@lankaautocare.com");
-            superAdmin.setPassword(passwordEncoder.encode("admin123"));
-            superAdmin.setRole("SUPER_ADMIN"); // NEW CUSTOM ROLE
-
+            superAdmin.setUsername("root_admin");
+            superAdmin.setFullName("System Root Authority");
+            superAdmin.setEmail("root@lankaautocare.com");
+            superAdmin.setPassword(passwordEncoder.encode("RootSecure123!"));
+            superAdmin.setRole("SUPER_ADMIN");
             userAccountRepository.save(superAdmin);
-            System.out.println("✅ ROOT ACCOUNT CREATED: Username: superadmin | Role: SUPER_ADMIN");
-        } else {
-            // Force role back to SUPER_ADMIN just in case someone tried to demote them
-            UserAccount admin = superAdminOpt.get();
-            if (!"SUPER_ADMIN".equals(admin.getRole())) {
-                admin.setRole("SUPER_ADMIN");
-                userAccountRepository.save(admin);
-                System.out.println("🔒 ROOT SUPER_ADMIN PRIVILEGES RESTORED.");
-            }
+            System.out.println("✅ ROOT ACCOUNT CREATED: Username: root_admin | Role: SUPER_ADMIN");
+        }
+
+        // 2. Seed Executive Owner (Read-Only Oversight)
+        Optional<UserAccount> ownerOpt = userAccountRepository.findByUsername("executive");
+        if (ownerOpt.isEmpty()) {
+            UserAccount owner = new UserAccount();
+            owner.setUsername("executive");
+            owner.setFullName("Executive Owner");
+            owner.setEmail("owner@lankaautocare.com");
+            owner.setPassword(passwordEncoder.encode("OwnerSecure123!"));
+            owner.setRole("EXECUTIVE_OWNER");
+            userAccountRepository.save(owner);
+            System.out.println("✅ OVERSIGHT ACCOUNT CREATED: Username: executive | Role: EXECUTIVE_OWNER");
         }
     }
 }

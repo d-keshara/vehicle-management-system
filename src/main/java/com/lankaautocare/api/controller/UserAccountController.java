@@ -24,7 +24,6 @@ public class UserAccountController {
     @Autowired
     private UserAccountRepository userAccountRepository;
 
-    // NEW: Inject the service layer to enforce data integrity rules
     @Autowired
     private UserAccountService userAccountService;
 
@@ -34,36 +33,12 @@ public class UserAccountController {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
-    // GET ALL USERS FOR THE ADMIN DASHBOARD
-    @GetMapping("/all")
-    public ResponseEntity<List<UserAccount>> getAllUsers() {
-        return ResponseEntity.ok(userAccountService.getAllUsers());
-    }
+    // --- PUBLIC AUTHENTICATION ENDPOINTS ---
 
-    // UPDATE USER ROLE (Admin Only - With Super Admin Protection)
-    @PutMapping("/{id}/role")
-    public ResponseEntity<?> updateUserRole(@PathVariable Long id, @RequestParam String role) {
-        Optional<UserAccount> userOpt = userAccountRepository.findById(id);
-        if (userOpt.isPresent()) {
-            UserAccount user = userOpt.get();
-
-            // PROTECT THE ROOT SUPER ADMIN FROM BEING DEMOTED
-            if ("superadmin".equals(user.getUsername()) && !"SUPER_ADMIN".equals(role)) {
-                return ResponseEntity.badRequest().body("Security Error: The root Super Admin role cannot be changed.");
-            }
-
-            user.setRole(role);
-            return ResponseEntity.ok(userAccountRepository.save(user));
-        }
-        return ResponseEntity.badRequest().body("User not found.");
-    }
-
-    // SPRINT 1: Secure Staff Login
     @PostMapping("/login")
     public ResponseEntity<?> authenticateUser(@RequestBody LoginRequest loginRequest) {
         Optional<UserAccount> user = userAccountRepository.findByUsername(loginRequest.getUsername());
 
-        // Use BCrypt to verify the raw password against the hashed password in the database
         if (user.isPresent() && passwordEncoder.matches(loginRequest.getPassword(), user.get().getPassword())) {
 
             String token = jwtUtil.generateToken(user.get().getUsername(), user.get().getRole());
@@ -80,22 +55,66 @@ public class UserAccountController {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Invalid username or password");
     }
 
-    // Secure Staff Registration (Hashes password and uses Service validation)
     @PostMapping("/register")
     public ResponseEntity<?> registerStaff(@RequestBody UserAccount userAccount) {
         try {
-            // 1. Hash the plain-text password before saving it to MySQL
             userAccount.setPassword(passwordEncoder.encode(userAccount.getPassword()));
-
-            // 2. Save using the SERVICE, not the repository, so our duplicate checks run
             UserAccount savedUser = userAccountService.createUserAccount(userAccount);
-
-            // 3. Return the successfully saved user
             return ResponseEntity.ok(savedUser);
-
         } catch (RuntimeException e) {
-            // 4. Catch the "Email already registered" error and send it back to Next.js cleanly
             return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
+    // --- SECURE MANAGEMENT ENDPOINTS ---
+
+    @GetMapping("/all")
+    public ResponseEntity<List<UserAccount>> getAllUsers() {
+        return ResponseEntity.ok(userAccountService.getAllUsers());
+    }
+
+    @PutMapping("/{id}/role")
+    public ResponseEntity<?> updateUserRole(
+            @PathVariable Long id,
+            @RequestParam String role,
+            @RequestHeader(value = "Authorization", required = false) String tokenHeader) {
+
+        if (tokenHeader == null || !tokenHeader.startsWith("Bearer ")) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Missing or malformed Authorization header.");
+        }
+
+        try {
+            String token = tokenHeader.substring(7);
+            String requesterUsername = jwtUtil.extractUsername(token);
+
+            UserAccount updatedUser = userAccountService.promoteOrDemoteUser(id, role, requesterUsername);
+            return ResponseEntity.ok(updatedUser);
+        } catch (SecurityException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(e.getMessage());
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body("Failed to update role: " + e.getMessage());
+        }
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<?> deleteUser(
+            @PathVariable Long id,
+            @RequestHeader(value = "Authorization", required = false) String tokenHeader) {
+
+        if (tokenHeader == null || !tokenHeader.startsWith("Bearer ")) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Missing or malformed Authorization header.");
+        }
+
+        try {
+            String token = tokenHeader.substring(7);
+            String requesterUsername = jwtUtil.extractUsername(token);
+
+            userAccountService.deleteUser(id, requesterUsername);
+            return ResponseEntity.ok().body("User successfully deleted.");
+        } catch (SecurityException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(e.getMessage());
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body("Failed to delete user: " + e.getMessage());
         }
     }
 }

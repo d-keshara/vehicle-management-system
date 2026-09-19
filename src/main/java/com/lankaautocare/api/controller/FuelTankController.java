@@ -1,13 +1,13 @@
 package com.lankaautocare.api.controller;
 
 import com.lankaautocare.api.entity.FuelTank;
-import com.lankaautocare.api.repository.FuelTankRepository;
+import com.lankaautocare.api.service.FuelTankService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/tanks")
@@ -15,31 +15,25 @@ import java.util.Optional;
 public class FuelTankController {
 
     @Autowired
-    private FuelTankRepository fuelTankRepository;
+    private FuelTankService fuelTankService;
 
-    // READ: Get all master fuel tanks and their current stock
+    // Handles the live sync polling from the dashboard
     @GetMapping
     public ResponseEntity<List<FuelTank>> getAllTanks() {
-        return ResponseEntity.ok(fuelTankRepository.findAll());
+        return ResponseEntity.ok(fuelTankService.getAllTanks());
     }
 
-    // UPDATE: Add received fuel volume to the master tank
-    @PutMapping("/refill/{tankId}")
-    public ResponseEntity<?> refillTank(@PathVariable Long tankId, @RequestParam Double receivedVolume) {
-        Optional<FuelTank> tankOpt = fuelTankRepository.findById(tankId);
+    // THIS IS THE ENDPOINT NEXT.JS WAS LOOKING FOR
+    @PostMapping("/refill")
+    public ResponseEntity<?> refillTank(@RequestBody Map<String, Object> payload) {
+        try {
+            Long tankId = Long.valueOf(payload.get("tankId").toString());
+            Double deliveryAmount = Double.valueOf(payload.get("deliveryAmount").toString());
 
-        if (tankOpt.isPresent()) {
-            FuelTank tank = tankOpt.get();
-
-            // Prevent overflowing the tank capacity
-            if (tank.getCurrentStock() + receivedVolume > tank.getCapacity()) {
-                return ResponseEntity.badRequest().body("Error: Refill volume exceeds maximum tank capacity.");
-            }
-
-            tank.setCurrentStock(tank.getCurrentStock() + receivedVolume);
-            return ResponseEntity.ok(fuelTankRepository.save(tank));
+            FuelTank updatedTank = fuelTankService.refillTank(tankId, deliveryAmount);
+            return ResponseEntity.ok(updatedTank);
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
         }
-
-        return ResponseEntity.badRequest().body("Error: Tank not found.");
     }
 }

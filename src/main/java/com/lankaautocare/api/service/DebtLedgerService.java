@@ -17,6 +17,11 @@ public class DebtLedgerService {
 
     // Create / Log new supplier debt
     public DebtLedger logPendingDebt(DebtLedger debtLedger) {
+        // Prevent duplicate ledger entries for the same supplier
+        Optional<DebtLedger> existingLedger = debtLedgerRepository.findBySupplierID(debtLedger.getSupplierID());
+        if (existingLedger.isPresent()) {
+            throw new RuntimeException("A master debt ledger already exists for supplier: " + debtLedger.getSupplierID());
+        }
         return debtLedgerRepository.save(debtLedger);
     }
 
@@ -25,9 +30,9 @@ public class DebtLedgerService {
         return debtLedgerRepository.findAll();
     }
 
-    // Read / Fetch debt by ID
-    public Optional<DebtLedger> getDebtById(Long id) {
-        return debtLedgerRepository.findById(id);
+    // Read / Fetch specific debt ledger by Supplier ID
+    public Optional<DebtLedger> getDebtBySupplier(String supplierID) {
+        return debtLedgerRepository.findBySupplierID(supplierID);
     }
 
     // Update / Process partial installment payment
@@ -38,8 +43,9 @@ public class DebtLedgerService {
         // Subtract payment from current balance
         BigDecimal newBalance = debt.getBalance().subtract(paymentAmount);
 
+        // ENTERPRISE FIX: Strict transaction block for overpayments
         if (newBalance.compareTo(BigDecimal.ZERO) < 0) {
-            throw new IllegalArgumentException("Payment amount exceeds the remaining debt balance!");
+            throw new IllegalArgumentException("Transaction Blocked: Payment amount exceeds the remaining debt balance!");
         }
 
         debt.setBalance(newBalance);
@@ -48,6 +54,9 @@ public class DebtLedgerService {
 
     // Delete / Archive debt record
     public void deleteDebt(Long id) {
+        if (!debtLedgerRepository.existsById(id)) {
+            throw new RuntimeException("Cannot delete: Debt record not found.");
+        }
         debtLedgerRepository.deleteById(id);
     }
 }

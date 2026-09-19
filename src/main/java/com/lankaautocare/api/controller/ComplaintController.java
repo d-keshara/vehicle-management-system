@@ -22,7 +22,6 @@ public class ComplaintController {
     @Autowired
     private CustomerProfileRepository customerProfileRepository;
 
-    // 1. Submit new complaint
     @PostMapping("/submit/{customerId}")
     public ResponseEntity<?> submitComplaint(@PathVariable Long customerId, @RequestBody Complaint complaint) {
         Optional<CustomerProfile> customerOpt = customerProfileRepository.findById(customerId);
@@ -30,16 +29,41 @@ public class ComplaintController {
             return ResponseEntity.badRequest().body("Error: Customer not found.");
         }
         complaint.setCustomer(customerOpt.get());
+
+        // --- ENTERPRISE AUTO-ROUTING ENGINE ---
+        if (complaint.getCategory() != null) {
+            switch (complaint.getCategory().toUpperCase()) {
+                case "FUEL":
+                    complaint.setAssignedStaff("Fuel Station Supervisor");
+                    complaint.setStatus("IN_PROGRESS");
+                    break;
+                case "FINANCE":
+                    complaint.setAssignedStaff("Accounts & Finance Officer");
+                    complaint.setStatus("IN_PROGRESS");
+                    break;
+                case "SERVICE":
+                    complaint.setAssignedStaff("Service Center Manager");
+                    complaint.setStatus("IN_PROGRESS");
+                    break;
+                case "WEB":
+                    complaint.setAssignedStaff("System Admin");
+                    complaint.setStatus("IN_PROGRESS");
+                    break;
+                default:
+                    // If category is GENERAL, it waits for the CRO to manually assign it
+                    complaint.setStatus("OPEN");
+                    break;
+            }
+        }
+
         return ResponseEntity.ok(complaintRepository.save(complaint));
     }
 
-    // 2. Fetch ALL complaints for the Manager view
     @GetMapping
     public ResponseEntity<List<Complaint>> getAllComplaints() {
         return ResponseEntity.ok(complaintRepository.findAll());
     }
 
-    // 3. Assign Staff
     @PutMapping("/{ticketId}/assign")
     public ResponseEntity<?> assignTicket(@PathVariable Long ticketId, @RequestParam String staffName) {
         Optional<Complaint> complaintOpt = complaintRepository.findById(ticketId);
@@ -52,7 +76,6 @@ public class ComplaintController {
         return ResponseEntity.badRequest().body("Ticket not found.");
     }
 
-    // 4. Resolve Ticket
     @PutMapping("/{ticketId}/resolve")
     public ResponseEntity<?> resolveTicket(@PathVariable Long ticketId) {
         Optional<Complaint> complaintOpt = complaintRepository.findById(ticketId);
@@ -64,7 +87,6 @@ public class ComplaintController {
         return ResponseEntity.badRequest().body("Ticket not found.");
     }
 
-    // 5. Reopen Ticket (NEW)
     @PutMapping("/{ticketId}/reopen")
     public ResponseEntity<?> reopenTicket(@PathVariable Long ticketId) {
         Optional<Complaint> complaintOpt = complaintRepository.findById(ticketId);
@@ -76,7 +98,6 @@ public class ComplaintController {
         return ResponseEntity.badRequest().body("Ticket not found.");
     }
 
-    // 6. Delete Ticket (NEW)
     @DeleteMapping("/{ticketId}")
     public ResponseEntity<?> deleteTicket(@PathVariable Long ticketId) {
         complaintRepository.deleteById(ticketId);

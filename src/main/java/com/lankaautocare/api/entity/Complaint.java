@@ -13,10 +13,13 @@ public class Complaint {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long ticketId;
 
-    // NEW: Relational link to the CustomerProfile table
     @ManyToOne
     @JoinColumn(name = "customer_id", nullable = false)
     private CustomerProfile customer;
+
+    // SMART ROUTING: Identifies the department (FUEL, FINANCE, SERVICE, WEB, GENERAL)
+    @Column(nullable = false)
+    private String category = "GENERAL";
 
     @Column(nullable = false, length = 500)
     private String issueDescription;

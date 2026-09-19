@@ -1,10 +1,18 @@
 package com.lankaautocare.api.service;
 
+import com.lankaautocare.api.entity.AccountsPayable;
+import com.lankaautocare.api.entity.DebtLedger;
 import com.lankaautocare.api.entity.SparePart;
+import com.lankaautocare.api.repository.AccountsPayableRepository;
+import com.lankaautocare.api.repository.DebtLedgerRepository;
 import com.lankaautocare.api.repository.SparePartRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
@@ -13,17 +21,56 @@ public class SparePartService {
     @Autowired
     private SparePartRepository sparePartRepository;
 
-    // CREATE: Add new part
-    public SparePart addPart(SparePart part) {
-        return sparePartRepository.save(part);
-    }
+    @Autowired
+    private AccountsPayableRepository accountsPayableRepository;
 
-    // READ: Get all parts
+    @Autowired
+    private DebtLedgerRepository debtLedgerRepository;
+
     public List<SparePart> getAllParts() {
         return sparePartRepository.findAll();
     }
 
-    // UPDATE: Modify existing part
+    // Standard inventory addition (Restored to fix controller compilation)
+    public SparePart addPart(SparePart part) {
+        return sparePartRepository.save(part);
+    }
+
+    // --- ENTERPRISE FIX: Unified Inventory & Debt Synchronization ---
+    @Transactional
+    public SparePart processSupplierDelivery(SparePart part, String supplierName, Double totalBatchCost, LocalDate invoiceDueDate) {
+        // 1. Log the physical inventory to the shelf
+        SparePart savedPart = sparePartRepository.save(part);
+
+        // 2. Automatically generate the Finance Invoice
+        AccountsPayable invoice = new AccountsPayable();
+        invoice.setSupplierName(supplierName);
+        invoice.setSupplyCategory("SPARE_PARTS");
+        invoice.setTotalInvoiceAmount(totalBatchCost);
+        invoice.setAmountPaid(0.0);
+        invoice.setStatus("UNPAID");
+        invoice.setDueDate(invoiceDueDate);
+        accountsPayableRepository.save(invoice);
+
+        // 3. Automatically sync the Master Debt Ledger
+        DebtLedger supplierLedger = debtLedgerRepository.findBySupplierID(supplierName)
+                .orElse(new DebtLedger());
+
+        if (supplierLedger.getDebtID() == null) {
+            supplierLedger.setSupplierID(supplierName);
+            supplierLedger.setTotalAmount(BigDecimal.ZERO);
+            supplierLedger.setBalance(BigDecimal.ZERO);
+            supplierLedger.setDueDate(LocalDateTime.now().plusDays(30));
+        }
+
+        BigDecimal invoiceAmt = BigDecimal.valueOf(totalBatchCost);
+        supplierLedger.setTotalAmount(supplierLedger.getTotalAmount().add(invoiceAmt));
+        supplierLedger.setBalance(supplierLedger.getBalance().add(invoiceAmt));
+        debtLedgerRepository.save(supplierLedger);
+
+        return savedPart;
+    }
+
     public SparePart updatePart(Long id, SparePart updatedPart) {
         return sparePartRepository.findById(id).map(part -> {
             part.setPartCode(updatedPart.getPartCode());
@@ -36,7 +83,6 @@ public class SparePartService {
         }).orElseThrow(() -> new RuntimeException("Part not found with ID: " + id));
     }
 
-    // DELETE: Remove a part
     public void deletePart(Long id) {
         if (!sparePartRepository.existsById(id)) {
             throw new RuntimeException("Part not found with ID: " + id);
@@ -44,8 +90,7 @@ public class SparePartService {
         sparePartRepository.deleteById(id);
     }
 
-    // DEDUCT: Deduct stock automatically
-    public void deductStock(Long partId, int quantityUsed) {
+    public SparePart deductStock(Long partId, int quantityUsed) {
         SparePart part = sparePartRepository.findById(partId)
                 .orElseThrow(() -> new RuntimeException("Part not found with ID: " + partId));
 
@@ -54,6 +99,6 @@ public class SparePartService {
         }
 
         part.setCurrentStock(part.getCurrentStock() - quantityUsed);
-        sparePartRepository.save(part);
+        return sparePartRepository.save(part);
     }
 }

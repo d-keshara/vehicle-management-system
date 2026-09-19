@@ -25,9 +25,14 @@ public class ServiceBooking {
     @Column(nullable = false)
     private String status = "PENDING";
 
-    // Brought in from main for future Staff Rostering
     private Long assignedTechnicianID;
     private String assignedServiceBay;
+
+    // AUTOMATED FINANCIAL LINKAGE FIELDS
+    private Double totalPartsCost = 0.0;
+
+    @Column(columnDefinition = "TEXT")
+    private String partsUsedSummary; // Stores a human-readable list for the invoice
 
     private LocalDateTime createdAt;
 
