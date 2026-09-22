@@ -4,8 +4,11 @@ import java.util.Map;
 
 public class ServiceCompletionRequest {
 
-    // A map where Key = Part ID, Value = Quantity Used
     private Map<Long, Integer> partsUsed;
+    private String technicianNotes;
+
+    // NEW: Capture the labor charge from the frontend
+    private Double laborCharge;
 
     public Map<Long, Integer> getPartsUsed() {
         return partsUsed;
@@ -13,5 +16,21 @@ public class ServiceCompletionRequest {
 
     public void setPartsUsed(Map<Long, Integer> partsUsed) {
         this.partsUsed = partsUsed;
+    }
+
+    public String getTechnicianNotes() {
+        return technicianNotes;
+    }
+
+    public void setTechnicianNotes(String technicianNotes) {
+        this.technicianNotes = technicianNotes;
+    }
+
+    public Double getLaborCharge() {
+        return laborCharge;
+    }
+
+    public void setLaborCharge(Double laborCharge) {
+        this.laborCharge = laborCharge;
     }
 }

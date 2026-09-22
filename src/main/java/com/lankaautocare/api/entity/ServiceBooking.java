@@ -13,6 +13,8 @@ public class ServiceBooking {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long bookingID;
 
+    private String customerUsername;
+
     @Column(nullable = false)
     private String vehicleRegNo;
 
@@ -27,12 +29,26 @@ public class ServiceBooking {
 
     private Long assignedTechnicianID;
     private String assignedServiceBay;
-
-    // AUTOMATED FINANCIAL LINKAGE FIELDS
-    private Double totalPartsCost = 0.0;
+    private String technicianName;
 
     @Column(columnDefinition = "TEXT")
-    private String partsUsedSummary; // Stores a human-readable list for the invoice
+    private String managerNotes;
+
+    @Column(columnDefinition = "TEXT")
+    private String technicianNotes;
+
+    // --- REAL-WORLD STRICT FINANCIAL LINKAGE ---
+    private Double totalPartsCost = 0.0;
+    private Double laborCharge = 0.0;
+
+    // NEW: Explicit Accounting Columns for Auditing
+    private Double subTotal = 0.0;
+    private Double discountAmount = 0.0;
+    private Double taxAmount = 0.0;
+    private Double netTotal = 0.0;
+
+    @Column(columnDefinition = "TEXT")
+    private String partsUsedSummary;
 
     private LocalDateTime createdAt;
 

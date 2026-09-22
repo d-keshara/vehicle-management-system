@@ -25,18 +25,29 @@ public class RmaRequest {
     @Column(nullable = false, length = 500)
     private String reason;
 
+    // NEW: Link to the specific supplier
     @Column(nullable = false)
-    private String status; // "PENDING", "APPROVED_REPLACEMENT", "REJECTED"
+    private String supplierName;
+
+    // NEW: Financial tracking
+    @Column(nullable = false)
+    private Double totalValue;
+
+    // Supplier Logistics Status: "PENDING", "APPROVED_REPLACEMENT", "APPROVED_REFUND", "REJECTED"
+    @Column(nullable = false)
+    private String status;
+
+    // Accounts Financial Status: "UNSETTLED", "SETTLED"
+    @Column(nullable = false)
+    private String financialStatus;
 
     @Column(nullable = false)
     private LocalDateTime dateLogged;
 
-    // Automatically set default values before saving to the database
     @PrePersist
     protected void onCreate() {
         this.dateLogged = LocalDateTime.now();
-        if (this.status == null) {
-            this.status = "PENDING";
-        }
+        if (this.status == null) this.status = "PENDING";
+        if (this.financialStatus == null) this.financialStatus = "UNSETTLED";
     }
 }

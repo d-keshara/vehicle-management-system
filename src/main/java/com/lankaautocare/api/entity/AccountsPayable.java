@@ -3,6 +3,8 @@ package com.lankaautocare.api.entity;
 import jakarta.persistence.*;
 import lombok.Data;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Data
@@ -31,6 +33,10 @@ public class AccountsPayable {
     @Column(nullable = false)
     private LocalDate dueDate;
 
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "accounts_payable_history", joinColumns = @JoinColumn(name = "invoice_id"))
+    private List<PaymentRecord> paymentHistory = new ArrayList<>();
+
     // This intercepts the save/update process to automatically do the math and set the status
     @PrePersist
     @PreUpdate
@@ -47,4 +53,5 @@ public class AccountsPayable {
             this.status = "UNPAID";
         }
     }
+
 }

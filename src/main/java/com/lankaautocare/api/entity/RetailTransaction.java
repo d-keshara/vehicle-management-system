@@ -19,8 +19,21 @@ public class RetailTransaction {
     @Column(nullable = false, columnDefinition = "TEXT")
     private String itemsSummary;
 
+    // --- STRICT FINANCIAL COLUMNS ---
     @Column(nullable = false)
-    private Double totalRevenue;
+    private Double subTotal = 0.0;
+
+    @Column(nullable = false)
+    private Double discountAmount = 0.0;
+
+    @Column(nullable = false)
+    private Double taxAmount = 0.0;
+
+    @Column(nullable = false)
+    private Double netTotal = 0.0;
+
+    @Column(nullable = false)
+    private Double totalRevenue = 0.0; // Kept for backward compatibility with frontend charts
 
     @Column(nullable = false, updatable = false)
     private LocalDateTime transactionDate;

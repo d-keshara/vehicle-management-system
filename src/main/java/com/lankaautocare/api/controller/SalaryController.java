@@ -11,6 +11,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/api/salary")
 @CrossOrigin(origins = "*")
@@ -42,6 +44,24 @@ public class SalaryController {
     @GetMapping("/{salaryId}/payslip")
     public ResponseEntity<?> downloadPaySlip(@PathVariable Long salaryId) {
         try {
+            // 1. Fetch the requested record
+            TechnicianSalary salary = technicianSalaryRepository.findById(salaryId)
+                    .orElseThrow(() -> new RuntimeException("Salary record not found."));
+
+            // 2. Enterprise Security Check: Ensure the user owns this payslip (or is Admin/Finance)
+            org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+            String currentUsername = (auth != null) ? auth.getName() : "";
+
+            boolean isFinanceOrAdmin = auth != null && auth.getAuthorities().stream()
+                    .anyMatch(a -> a.getAuthority().equals("ACCOUNTS_FINANCE_OFFICER") ||
+                            a.getAuthority().equals("SUPER_ADMIN") ||
+                            a.getAuthority().equals("SYSTEM_ADMIN"));
+
+            if (!isFinanceOrAdmin && !currentUsername.equals(salary.getTechnicianName())) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Unauthorized: You can only download your own payslips.");
+            }
+
+            // 3. Render the PDF
             byte[] pdfBytes = salaryService.generatePaySlipPdf(salaryId);
 
             HttpHeaders headers = new HttpHeaders();
@@ -49,10 +69,20 @@ public class SalaryController {
             headers.setContentDispositionFormData("attachment", "LankaAutoCare_Payslip_" + salaryId + ".pdf");
 
             return new ResponseEntity<>(pdfBytes, headers, HttpStatus.OK);
+
+        } catch (SecurityException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(e.getMessage());
         } catch (RuntimeException e) {
-            // ENTERPRISE FIX: Prevents downloading a corrupted 0-byte file if generation fails
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Failed to construct the PDF document.");
         }
+    }
+
+    @GetMapping("/my-salary")
+    public ResponseEntity<List<TechnicianSalary>> getMySalaries() {
+        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        String currentUsername = (auth != null) ? auth.getName() : "";
+
+        return ResponseEntity.ok(technicianSalaryRepository.findByTechnicianNameOrderBySalaryIdDesc(currentUsername));
     }
 
     @PostMapping("/{salaryId}/send-email")

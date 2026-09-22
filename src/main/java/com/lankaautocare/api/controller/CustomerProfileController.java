@@ -4,6 +4,7 @@ import com.lankaautocare.api.entity.CustomerProfile;
 import com.lankaautocare.api.service.CustomerProfileService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -27,5 +28,19 @@ public class CustomerProfileController {
     @GetMapping
     public ResponseEntity<List<CustomerProfile>> getAllCustomers() {
         return ResponseEntity.ok(customerProfileService.getAllCustomers());
+    }
+
+    // NEW: Secure Personal Tunnel for Profile & Loyalty Points
+    @GetMapping("/my-profile")
+    @PreAuthorize("hasAuthority('CUSTOMER')")
+    public ResponseEntity<?> getMyProfile() {
+        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        String currentUsername = auth.getName();
+
+        java.util.Optional<CustomerProfile> profile = customerProfileService.getAllCustomers().stream()
+                .filter(c -> currentUsername.equalsIgnoreCase(c.getName()) || currentUsername.equalsIgnoreCase(c.getEmail()))
+                .findFirst();
+
+        return profile.map(ResponseEntity::ok).orElse(ResponseEntity.badRequest().body(null));
     }
 }

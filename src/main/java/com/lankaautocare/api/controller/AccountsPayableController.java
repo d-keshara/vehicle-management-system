@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
+
 @RestController
 @RequestMapping("/api/payables")
 @CrossOrigin(origins = "http://localhost:3000")
@@ -54,21 +55,27 @@ public class AccountsPayableController {
 
     @PutMapping("/{invoiceId}/pay")
     public ResponseEntity<?> makePayment(@PathVariable Long invoiceId, @RequestParam Double paymentAmount) {
-        if (paymentAmount <= 0) {
-            return ResponseEntity.badRequest().body("Payment amount must be greater than zero.");
-        }
+        if (paymentAmount <= 0) return ResponseEntity.badRequest().body("Payment amount must be greater than zero.");
 
         Optional<AccountsPayable> invoiceOpt = accountsPayableRepository.findById(invoiceId);
 
         if (invoiceOpt.isPresent()) {
             AccountsPayable invoice = invoiceOpt.get();
-
             double remainingBalance = invoice.getTotalInvoiceAmount() - invoice.getAmountPaid();
-            if (paymentAmount > remainingBalance) {
-                return ResponseEntity.badRequest().body("Payment exceeds the remaining balance.");
-            }
+
+            if (paymentAmount > remainingBalance) return ResponseEntity.badRequest().body("Payment exceeds the remaining balance.");
 
             invoice.setAmountPaid(invoice.getAmountPaid() + paymentAmount);
+
+            // --- NEW: RECORD THE EXACT INSTALLMENT ---
+            com.lankaautocare.api.entity.PaymentRecord record = new com.lankaautocare.api.entity.PaymentRecord();
+            record.setAmountPaid(paymentAmount);
+            record.setPaymentDate(LocalDateTime.now());
+            org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+            record.setProcessedBy((auth != null) ? auth.getName() : "System");
+
+            invoice.getPaymentHistory().add(record);
+
             AccountsPayable updatedInvoice = accountsPayableRepository.save(invoice);
             syncDebtLedgerOnPayment(invoice.getSupplierName(), paymentAmount);
 

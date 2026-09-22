@@ -5,6 +5,7 @@ import com.lankaautocare.api.dto.ServiceCompletionRequest;
 import com.lankaautocare.api.service.ServiceBookingService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -17,46 +18,69 @@ public class ServiceBookingController {
     @Autowired
     private ServiceBookingService serviceBookingService;
 
-    // 1. CREATE: Submit a new booking request
     @PostMapping
+    @PreAuthorize("hasAnyAuthority('CUSTOMER', 'CUSTOMER_RELATIONS_OFFICER', 'SERVICE_CENTER_MANAGER', 'SUPER_ADMIN')")
     public ResponseEntity<ServiceBooking> createBooking(@RequestBody ServiceBooking booking) {
-        ServiceBooking savedBooking = serviceBookingService.createBooking(booking);
-        return ResponseEntity.ok(savedBooking);
+        return ResponseEntity.ok(serviceBookingService.createBooking(booking));
     }
 
-    // 2. READ: Get all bookings
     @GetMapping
+    @PreAuthorize("hasAnyAuthority('CUSTOMER_RELATIONS_OFFICER', 'SERVICE_CENTER_MANAGER', 'TECHNICIAN', 'ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
     public ResponseEntity<List<ServiceBooking>> getAllBookings() {
         return ResponseEntity.ok(serviceBookingService.getAllBookings());
     }
 
-    // 3. UPDATE: Complete service and deduct parts (Sprint 2)
     @PutMapping("/{id}/complete")
+    @PreAuthorize("hasAnyAuthority('TECHNICIAN', 'SERVICE_CENTER_MANAGER', 'SUPER_ADMIN')")
     public ResponseEntity<ServiceBooking> completeBooking(
             @PathVariable Long id,
             @RequestBody ServiceCompletionRequest request) {
-
-        ServiceBooking updatedBooking = serviceBookingService.completeService(id, request.getPartsUsed());
-        return ResponseEntity.ok(updatedBooking);
+        return ResponseEntity.ok(serviceBookingService.completeService(id, request.getPartsUsed(), request.getTechnicianNotes(), request.getLaborCharge()));
     }
-    // 4. UPDATE: Live workshop status tracking with Technician Assignment
+
+    // FIXED: Secure Personal Tunnel for Customer Dashboard
+    @GetMapping("/my-bookings")
+    @PreAuthorize("hasAuthority('CUSTOMER')")
+    public ResponseEntity<List<ServiceBooking>> getMyBookings() {
+        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+
+        // Null-safety check to clear IDE warnings
+        if (auth == null || auth.getName() == null) {
+            return ResponseEntity.status(401).build();
+        }
+
+        String currentUsername = auth.getName();
+
+        // Securely filters using the actual getCustomerUsername() field from your entity
+        List<ServiceBooking> myBookings = serviceBookingService.getAllBookings().stream()
+                .filter(b -> currentUsername.equalsIgnoreCase(b.getCustomerUsername()))
+                .toList();
+
+        return ResponseEntity.ok(myBookings);
+    }
+
     @PutMapping("/{id}/status")
+    @PreAuthorize("hasAnyAuthority('TECHNICIAN', 'SERVICE_CENTER_MANAGER', 'SUPER_ADMIN')")
     public ResponseEntity<ServiceBooking> updateLiveStatus(
             @PathVariable Long id,
             @RequestParam String status,
             @RequestParam(required = false) Long technicianId) {
-
-        ServiceBooking updatedBooking = serviceBookingService.updateJobStatus(id, status, technicianId);
-        return ResponseEntity.ok(updatedBooking);
+        return ResponseEntity.ok(serviceBookingService.updateJobStatus(id, status, technicianId));
     }
 
-    // 5. READ: Get active jobs for the live dashboard
+    @PutMapping("/{id}/pay")
+    @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
+    public ResponseEntity<ServiceBooking> settlePayment(@PathVariable Long id) {
+        return ResponseEntity.ok(serviceBookingService.settlePayment(id));
+    }
+
     @GetMapping("/active-jobs")
     public ResponseEntity<List<ServiceBooking>> getActiveJobs() {
         return ResponseEntity.ok(serviceBookingService.getActiveWorkshopJobs());
     }
-    // 6. DELETE: Cancel booking endpoint
+
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority('SERVICE_CENTER_MANAGER', 'SUPER_ADMIN')")
     public ResponseEntity<?> cancelBooking(@PathVariable Long id) {
         try {
             serviceBookingService.deleteBooking(id);

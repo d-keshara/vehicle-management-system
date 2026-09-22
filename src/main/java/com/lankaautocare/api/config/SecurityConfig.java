@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -20,6 +21,7 @@ import java.util.Arrays;
 
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity // CRITICAL FIX: Activates all @PreAuthorize tags across your controllers
 public class SecurityConfig {
 
     @Autowired
@@ -39,8 +41,6 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/auth/**").permitAll()
-
-                        // NEW: Unmask Spring Boot crash reports so they don't show as 403s
                         .requestMatchers("/error").permitAll()
 
                         // 1. PARTS & INVENTORY
@@ -48,10 +48,11 @@ public class SecurityConfig {
                         .requestMatchers("/api/parts", "/api/parts/**").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
 
                         // 2. BOOKINGS & WORKSHOP
-                        .requestMatchers(HttpMethod.GET, "/api/bookings", "/api/bookings/**").hasAnyAuthority("SERVICE_CENTER_MANAGER", "SUPER_ADMIN", "CUSTOMER", "TECHNICIAN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
-                        .requestMatchers("/api/bookings", "/api/bookings/**").hasAnyAuthority("SERVICE_CENTER_MANAGER", "SUPER_ADMIN", "CUSTOMER", "TECHNICIAN")
+                        .requestMatchers(HttpMethod.GET, "/api/bookings/my-bookings").hasAuthority("CUSTOMER")
+                        .requestMatchers("/api/bookings", "/api/bookings/**").authenticated()
 
                         // 3. FINANCIALS
+                        .requestMatchers(HttpMethod.GET, "/api/salary/my-salary", "/api/salary/*/payslip").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/payables", "/api/payables/**", "/api/salary", "/api/salary/**").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
                         .requestMatchers("/api/payables", "/api/payables/**", "/api/salary", "/api/salary/**").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
 
@@ -74,6 +75,23 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/pos/history").hasAnyAuthority("INVENTORY_MANAGER", "ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "EXECUTIVE_OWNER", "SYSTEM_ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/pos/checkout").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
                         .requestMatchers("/api/pos", "/api/pos/**").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
+
+                        // 8. RMA & RETURNS
+                        .requestMatchers(HttpMethod.GET, "/api/rma", "/api/rma/**").hasAnyAuthority("SUPPLIER", "INVENTORY_MANAGER", "ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
+                        .requestMatchers(HttpMethod.POST, "/api/rma/add").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/rma/*/process").hasAnyAuthority("SUPPLIER", "SUPER_ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/rma/*/settle").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/rma/*/receive-replacement").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN") // <-- ADDED FOR INVENTORY MANAGER
+
+                        // --- 9. SUPPLY CHAIN & PROCUREMENT ---
+                        .requestMatchers(HttpMethod.GET, "/api/supply", "/api/supply/**").hasAnyAuthority("SUPPLIER", "INVENTORY_MANAGER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
+                        .requestMatchers(HttpMethod.POST, "/api/supply/order").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/supply/*/dispatch").hasAnyAuthority("SUPPLIER", "SUPER_ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/supply/*/receive").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
+
+                        // --- 10. CUSTOMER PROFILES (NEW) ---
+                        .requestMatchers(HttpMethod.GET, "/api/customers/my-profile").hasAuthority("CUSTOMER") // <-- ADDED FOR CUSTOMER DASHBOARD
+                        .requestMatchers("/api/customers", "/api/customers/**").hasAnyAuthority("CUSTOMER_RELATIONS_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
 
                         .anyRequest().authenticated()
                 )
