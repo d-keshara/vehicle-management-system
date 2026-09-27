@@ -20,4 +20,8 @@ public class FuelTank {
 
     @Column(nullable = false)
     private Double currentStock;
+
+    // NEW: Enterprise Pricing Truth
+    @Column(nullable = false)
+    private Double pricePerLiter = 0.0;
 }

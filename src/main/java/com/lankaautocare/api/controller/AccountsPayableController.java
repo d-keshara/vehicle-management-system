@@ -2,10 +2,15 @@ package com.lankaautocare.api.controller;
 
 import com.lankaautocare.api.entity.AccountsPayable;
 import com.lankaautocare.api.entity.DebtLedger;
+import com.lankaautocare.api.entity.PaymentRecord;
 import com.lankaautocare.api.repository.AccountsPayableRepository;
 import com.lankaautocare.api.repository.DebtLedgerRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -13,10 +18,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
-
 @RestController
 @RequestMapping("/api/payables")
-@CrossOrigin(origins = "http://localhost:3000")
+@CrossOrigin(origins = "*")
 public class AccountsPayableController {
 
     @Autowired
@@ -26,7 +30,8 @@ public class AccountsPayableController {
     private DebtLedgerRepository debtLedgerRepository;
 
     @PostMapping("/add")
-    public ResponseEntity<AccountsPayable> addInvoice(@RequestBody AccountsPayable invoice) {
+    @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
+    public ResponseEntity< AccountsPayable > addInvoice(@RequestBody AccountsPayable invoice) {
         if (invoice.getStatus() == null) {
             invoice.setStatus("UNPAID");
         }
@@ -35,14 +40,22 @@ public class AccountsPayableController {
         return ResponseEntity.ok(savedInvoice);
     }
 
+    @GetMapping
+    @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN', 'EXECUTIVE_OWNER')")
+    public ResponseEntity< List< AccountsPayable > > getAllPayables() {
+        return ResponseEntity.ok(accountsPayableRepository.findAll());
+    }
+
     @GetMapping("/outstanding")
-    public ResponseEntity<List<AccountsPayable>> getOutstandingInvoices() {
+    @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN', 'EXECUTIVE_OWNER')")
+    public ResponseEntity< List< AccountsPayable > > getOutstandingInvoices() {
         return ResponseEntity.ok(accountsPayableRepository.findByStatusNot("PAID"));
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<?> updateInvoiceStatus(@PathVariable Long id, @RequestBody AccountsPayable updatedData) {
-        Optional<AccountsPayable> invoiceOpt = accountsPayableRepository.findById(id);
+    @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
+    public ResponseEntity updateInvoiceStatus(@PathVariable Long id, @RequestBody AccountsPayable updatedData) {
+        Optional< AccountsPayable > invoiceOpt = accountsPayableRepository.findById(id);
 
         if (invoiceOpt.isPresent()) {
             AccountsPayable invoice = invoiceOpt.get();
@@ -53,25 +66,30 @@ public class AccountsPayableController {
         return ResponseEntity.badRequest().body("Invoice not found in the ledger.");
     }
 
+    @Transactional
     @PutMapping("/{invoiceId}/pay")
-    public ResponseEntity<?> makePayment(@PathVariable Long invoiceId, @RequestParam Double paymentAmount) {
-        if (paymentAmount <= 0) return ResponseEntity.badRequest().body("Payment amount must be greater than zero.");
+    @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
+    public ResponseEntity makePayment(@PathVariable Long invoiceId, @RequestParam Double paymentAmount) {
+        if (paymentAmount == null || paymentAmount <= 0) {
+            return ResponseEntity.badRequest().body("Payment amount must be greater than zero.");
+        }
 
-        Optional<AccountsPayable> invoiceOpt = accountsPayableRepository.findById(invoiceId);
+        Optional< AccountsPayable > invoiceOpt = accountsPayableRepository.findById(invoiceId);
 
         if (invoiceOpt.isPresent()) {
             AccountsPayable invoice = invoiceOpt.get();
             double remainingBalance = invoice.getTotalInvoiceAmount() - invoice.getAmountPaid();
 
-            if (paymentAmount > remainingBalance) return ResponseEntity.badRequest().body("Payment exceeds the remaining balance.");
+            if (paymentAmount > remainingBalance + 0.005) {
+                return ResponseEntity.badRequest().body("Payment exceeds the remaining balance.");
+            }
 
             invoice.setAmountPaid(invoice.getAmountPaid() + paymentAmount);
 
-            // --- NEW: RECORD THE EXACT INSTALLMENT ---
-            com.lankaautocare.api.entity.PaymentRecord record = new com.lankaautocare.api.entity.PaymentRecord();
+            PaymentRecord record = new PaymentRecord();
             record.setAmountPaid(paymentAmount);
             record.setPaymentDate(LocalDateTime.now());
-            org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
             record.setProcessedBy((auth != null) ? auth.getName() : "System");
 
             invoice.getPaymentHistory().add(record);
@@ -84,13 +102,22 @@ public class AccountsPayableController {
         return ResponseEntity.badRequest().body("Invoice not found.");
     }
 
+    @Transactional
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> voidInvoice(@PathVariable Long id) {
-        Optional<AccountsPayable> invoiceOpt = accountsPayableRepository.findById(id);
+    @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
+    public ResponseEntity voidInvoice(@PathVariable Long id) {
+        Optional< AccountsPayable > invoiceOpt = accountsPayableRepository.findById(id);
 
         if (invoiceOpt.isPresent()) {
             AccountsPayable invoice = invoiceOpt.get();
             double remainingBalance = invoice.getTotalInvoiceAmount() - invoice.getAmountPaid();
+
+            if (remainingBalance <= 0.005 && !invoice.getPaymentHistory().isEmpty()) {
+                return ResponseEntity.status(409).body(
+                        "This invoice is fully paid and has payment history — it can't be voided to preserve the audit trail. " +
+                                "Reverse it with a credit note instead if it was issued in error."
+                );
+            }
 
             if (remainingBalance > 0) {
                 syncDebtLedgerOnPayment(invoice.getSupplierName(), remainingBalance);

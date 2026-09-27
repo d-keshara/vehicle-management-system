@@ -21,7 +21,7 @@ import java.util.Arrays;
 
 @Configuration
 @EnableWebSecurity
-@EnableMethodSecurity // CRITICAL FIX: Activates all @PreAuthorize tags across your controllers
+@EnableMethodSecurity
 public class SecurityConfig {
 
     @Autowired
@@ -40,6 +40,11 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        // /api/auth/all lists every user account (name, email, role) and is NOT
+                        // meant to be public — it must be declared before the permitAll() wildcard
+                        // below, or that wildcard swallows it and exposes the full user directory
+                        // to anyone, unauthenticated. Same class of bug as the pump-handovers issue.
+                        .requestMatchers("/api/auth/all").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers("/error").permitAll()
 
@@ -56,9 +61,17 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/payables", "/api/payables/**", "/api/salary", "/api/salary/**").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
                         .requestMatchers("/api/payables", "/api/payables/**", "/api/salary", "/api/salary/**").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
 
-                        // 4. FUEL MODULE
-                        .requestMatchers(HttpMethod.GET, "/api/fuel", "/api/fuel/**").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
-                        .requestMatchers("/api/fuel", "/api/fuel/**").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPER_ADMIN")
+                        // --- 4. FUEL, TANKS & PUMPS (ENTERPRISE ROSTER & ATTENDANT POS) ---
+                        // Shift handovers are a Finance concern, not a station-floor concern, so they need
+                        // their own, more specific rule declared BEFORE the general /api/pumps/** catch-all
+                        // below. Spring Security's authorizeHttpRequests matches top-to-bottom and stops at
+                        // the first hit — without this, ACCOUNTS_FINANCE_OFFICER gets a 403 at this layer
+                        // before the controller's own @PreAuthorize on /api/pumps/handovers is ever reached.
+                        .requestMatchers(HttpMethod.GET, "/api/pumps/handovers").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
+                        .requestMatchers(HttpMethod.PUT, "/api/pumps/handovers/*/approve").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/fuel", "/api/fuel/**", "/api/tanks", "/api/tanks/**", "/api/pumps", "/api/pumps/**").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER", "FUEL_ATTENDANT")
+                        .requestMatchers(HttpMethod.POST, "/api/fuel/sell").hasAnyAuthority("FUEL_ATTENDANT", "FUEL_STATION_SUPERVISOR", "SUPER_ADMIN")
+                        .requestMatchers("/api/fuel", "/api/fuel/**", "/api/tanks", "/api/tanks/**", "/api/pumps", "/api/pumps/**").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPER_ADMIN")
 
                         // 5. CRM & COMPLAINTS
                         .requestMatchers(HttpMethod.GET, "/api/complaints", "/api/complaints/**").hasAnyAuthority(
@@ -71,7 +84,7 @@ public class SecurityConfig {
                         // 6. USER MANAGEMENT
                         .requestMatchers("/api/users", "/api/users/**").hasAnyAuthority("SYSTEM_ADMIN", "SUPER_ADMIN", "EXECUTIVE_OWNER")
 
-                        // --- 7. RETAIL POS ---
+                        // 7. RETAIL POS
                         .requestMatchers(HttpMethod.GET, "/api/pos/history").hasAnyAuthority("INVENTORY_MANAGER", "ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "EXECUTIVE_OWNER", "SYSTEM_ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/pos/checkout").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
                         .requestMatchers("/api/pos", "/api/pos/**").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
@@ -81,16 +94,16 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/rma/add").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/rma/*/process").hasAnyAuthority("SUPPLIER", "SUPER_ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/rma/*/settle").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
-                        .requestMatchers(HttpMethod.PUT, "/api/rma/*/receive-replacement").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN") // <-- ADDED FOR INVENTORY MANAGER
+                        .requestMatchers(HttpMethod.PUT, "/api/rma/*/receive-replacement").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
 
-                        // --- 9. SUPPLY CHAIN & PROCUREMENT ---
+                        // 9. SUPPLY CHAIN & PROCUREMENT
                         .requestMatchers(HttpMethod.GET, "/api/supply", "/api/supply/**").hasAnyAuthority("SUPPLIER", "INVENTORY_MANAGER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
                         .requestMatchers(HttpMethod.POST, "/api/supply/order").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/supply/*/dispatch").hasAnyAuthority("SUPPLIER", "SUPER_ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/supply/*/receive").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
 
-                        // --- 10. CUSTOMER PROFILES (NEW) ---
-                        .requestMatchers(HttpMethod.GET, "/api/customers/my-profile").hasAuthority("CUSTOMER") // <-- ADDED FOR CUSTOMER DASHBOARD
+                        // 10. CUSTOMER PROFILES
+                        .requestMatchers(HttpMethod.GET, "/api/customers/my-profile").hasAuthority("CUSTOMER")
                         .requestMatchers("/api/customers", "/api/customers/**").hasAnyAuthority("CUSTOMER_RELATIONS_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
 
                         .anyRequest().authenticated()

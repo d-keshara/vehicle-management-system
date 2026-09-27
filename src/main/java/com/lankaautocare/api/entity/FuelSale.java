@@ -27,4 +27,8 @@ public class FuelSale {
 
     @Column(nullable = true)
     private LocalDateTime saleDate;
+
+    // NEW: Strict Enterprise Accountability
+    @Column(nullable = true)
+    private String attendantName;
 }

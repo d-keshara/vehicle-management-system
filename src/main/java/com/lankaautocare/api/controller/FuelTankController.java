@@ -4,6 +4,7 @@ import com.lankaautocare.api.entity.FuelTank;
 import com.lankaautocare.api.service.FuelTankService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -17,14 +18,16 @@ public class FuelTankController {
     @Autowired
     private FuelTankService fuelTankService;
 
-    // Handles the live sync polling from the dashboard
+    // Handles the live sync polling from the dashboard - ATTENDANTS CAN VIEW
     @GetMapping
+    @PreAuthorize("hasAnyAuthority('FUEL_ATTENDANT', 'FUEL_STATION_SUPERVISOR', 'SUPER_ADMIN', 'EXECUTIVE_OWNER')")
     public ResponseEntity<List<FuelTank>> getAllTanks() {
         return ResponseEntity.ok(fuelTankService.getAllTanks());
     }
 
-    // THIS IS THE ENDPOINT NEXT.JS WAS LOOKING FOR
+    // ONLY SUPERVISORS CAN LOG A PHYSICAL REFILL
     @PostMapping("/refill")
+    @PreAuthorize("hasAnyAuthority('FUEL_STATION_SUPERVISOR', 'SUPER_ADMIN')")
     public ResponseEntity<?> refillTank(@RequestBody Map<String, Object> payload) {
         try {
             Long tankId = Long.valueOf(payload.get("tankId").toString());
