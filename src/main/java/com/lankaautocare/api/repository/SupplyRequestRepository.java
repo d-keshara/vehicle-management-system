@@ -13,4 +13,7 @@ public interface SupplyRequestRepository extends JpaRepository<SupplyRequest, Lo
     List<SupplyRequest> findBySupplierId(Long supplierId);
 
     List<SupplyRequest> findBySupplierIdIsNull();
+
+    // Open purchase orders (placed or on the way) — counted as "on order" for low-stock suggestions.
+    List<SupplyRequest> findByStatusIn(List<String> statuses);
 }

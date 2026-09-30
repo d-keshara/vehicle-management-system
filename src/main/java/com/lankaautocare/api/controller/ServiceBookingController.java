@@ -34,8 +34,8 @@ public class ServiceBookingController {
         } catch (ResponseStatusException e) {
             return ResponseEntity.status(e.getStatusCode()).body(e.getReason());
         } catch (RuntimeException e) {
-            // e.g. insufficient stock when deducting parts
-            return ResponseEntity.badRequest().body(e.getMessage());
+            // e.g. insufficient stock, or a concurrent stock change (409)
+            return com.lankaautocare.api.config.ApiExceptionHandler.toResponse(e);
         }
     }
 

@@ -14,6 +14,14 @@ public class SparePart {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long partID;
 
+    // Optimistic locking (proposal NFR): two jobs/sales taking the same part at
+    // the same moment can no longer overwrite each other's stock change — the
+    // second one fails with a conflict and is retried instead of losing units.
+    // Primitive + column default so existing rows start at 0.
+    @Version
+    @Column(nullable = false, columnDefinition = "BIGINT NOT NULL DEFAULT 0")
+    private long version;
+
     @Column(nullable = false, unique = true)
     private String partCode;
 
@@ -35,16 +43,26 @@ public class SparePart {
     // a purchase order that silently matched the sale price has zero margin
     // and misrepresents true cost of goods in the payables ledger. This gets
     // updated automatically whenever a purchase order for this part is
-    // received (see SupplyRequestController.receiveOrder), so it reflects
+    // received (see SparePartService.receivePurchase), so it reflects
     // the most recent real price actually paid, not a guess.
     @Column(nullable = true)
     private BigDecimal costPrice;
 
+    // Changed only through SparePartService, which records every movement.
     @Column(nullable = false)
     private Integer currentStock;
 
     @Column(nullable = false)
     private Integer minimumStockLevel;
+
+    // Suggested quantity for a restock order (null = top back up to 2x the minimum).
+    @Column(nullable = true)
+    private Integer reorderQuantity;
+
+    // Discontinued parts stay for history but can't be used, sold or reordered.
+    // Nullable so existing rows (null) count as active.
+    @Column(nullable = true)
+    private Boolean active;
 
     private LocalDateTime lastUpdated;
 
@@ -52,5 +70,20 @@ public class SparePart {
     @PreUpdate
     protected void onUpdate() {
         lastUpdated = LocalDateTime.now();
+    }
+
+    public Boolean getActive() {
+        return active == null || active;
+    }
+
+    public boolean isLowStock() {
+        return currentStock != null && minimumStockLevel != null && currentStock <= minimumStockLevel;
+    }
+
+    public int getSuggestedReorderQuantity() {
+        if (reorderQuantity != null && reorderQuantity > 0) return reorderQuantity;
+        int min = minimumStockLevel == null ? 0 : minimumStockLevel;
+        int stock = currentStock == null ? 0 : currentStock;
+        return Math.max(1, min * 2 - stock);
     }
 }

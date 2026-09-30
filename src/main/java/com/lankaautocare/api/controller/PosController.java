@@ -4,6 +4,7 @@ import com.lankaautocare.api.dto.PosCheckoutRequest;
 import com.lankaautocare.api.entity.PricingRule;
 import com.lankaautocare.api.entity.RetailTransaction;
 import com.lankaautocare.api.entity.SparePart;
+import com.lankaautocare.api.entity.StockMovement;
 import com.lankaautocare.api.repository.PricingRuleRepository;
 import com.lankaautocare.api.repository.RetailTransactionRepository;
 import com.lankaautocare.api.service.AuditLogService;
@@ -11,6 +12,7 @@ import com.lankaautocare.api.service.SparePartService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -47,9 +49,20 @@ public class PosController {
             return ResponseEntity.badRequest().body("Cart is empty.");
         }
 
-        // 1. Calculate Raw Parts Cost (Subtotal)
+        // 1. Calculate Raw Parts Cost (Subtotal). Stock is taken after the sale is
+        // saved (below) so each stock movement can reference the POS transaction;
+        // @Transactional rolls everything back if any item is short.
         for (PosCheckoutRequest.CartItem item : request.getCartItems()) {
-            SparePart usedPart = sparePartService.deductStock(item.getPartId(), item.getQuantity());
+            if (item.getQuantity() <= 0) return ResponseEntity.badRequest().body("Quantities must be greater than zero.");
+            SparePart usedPart;
+            try {
+                usedPart = sparePartService.getPart(item.getPartId());
+            } catch (IllegalArgumentException e) {
+                return ResponseEntity.badRequest().body(e.getMessage());
+            }
+            if (usedPart.getCurrentStock() < item.getQuantity()) {
+                return ResponseEntity.badRequest().body("Insufficient stock for " + usedPart.getName() + " (only " + usedPart.getCurrentStock() + " left).");
+            }
             double lineTotal = usedPart.getUnitPrice().doubleValue() * item.getQuantity();
             subTotal += lineTotal;
 
@@ -100,6 +113,16 @@ public class PosController {
         transaction.setTotalRevenue(finalNetTotal); // Keep for backend/frontend compatibility
 
         RetailTransaction savedTransaction = retailTransactionRepository.save(transaction);
+
+        try {
+            for (PosCheckoutRequest.CartItem item : request.getCartItems()) {
+                sparePartService.deductStock(item.getPartId(), item.getQuantity(), StockMovement.POS_SALE, "POS-" + savedTransaction.getTransactionId());
+            }
+        } catch (IllegalArgumentException e) {
+            // e.g. the same part twice in the cart exceeding stock — undo the whole sale.
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
 
         // AUDIT EVENT
         auditLogService.logAction("POS_CHECKOUT", "Processed retail checkout for Net Rs. " + finalNetTotal + ". Customer: " + transaction.getCustomerName());

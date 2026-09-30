@@ -5,9 +5,9 @@ import com.lankaautocare.api.entity.SparePart;
 import com.lankaautocare.api.entity.Supplier;
 import com.lankaautocare.api.entity.SupplyRequest;
 import com.lankaautocare.api.repository.AccountsPayableRepository;
-import com.lankaautocare.api.repository.SparePartRepository;
 import com.lankaautocare.api.repository.SupplyRequestRepository;
 import com.lankaautocare.api.service.AuditLogService;
+import com.lankaautocare.api.service.SparePartService;
 import com.lankaautocare.api.service.SupplierService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -32,7 +32,7 @@ public class SupplyRequestController {
     private SupplyRequestRepository supplyRequestRepository;
 
     @Autowired
-    private SparePartRepository sparePartRepository;
+    private SparePartService sparePartService;
 
     @Autowired
     private AccountsPayableRepository accountsPayableRepository;
@@ -75,9 +75,11 @@ public class SupplyRequestController {
         if (request.agreedUnitPrice() == null || request.agreedUnitPrice() <= 0)
             return ResponseEntity.badRequest().body("Agreed unit price must be greater than zero.");
 
-        Optional<SparePart> partOpt = findPart(request.partCode());
+        Optional<SparePart> partOpt = sparePartService.findByCode(request.partCode());
         if (partOpt.isEmpty())
             return ResponseEntity.badRequest().body("No part with code " + request.partCode() + " exists in the catalog.");
+        if (!partOpt.get().getActive())
+            return ResponseEntity.badRequest().body(partOpt.get().getName() + " is discontinued and can't be reordered.");
 
         Supplier supplier;
         try {
@@ -165,21 +167,13 @@ public class SupplyRequestController {
         req.setStatus("RECEIVED");
         supplyRequestRepository.save(req);
 
-        // AUTOMATION A: Update Live Inventory Stock
-        Optional<SparePart> partOpt = findPart(req.getPartCode());
-        boolean inventoryUpdated = partOpt.isPresent();
-        if (partOpt.isPresent()) {
-            SparePart part = partOpt.get();
-            part.setCurrentStock(part.getCurrentStock() + req.getQuantityRequested());
-            // Records the real price actually paid (the supplier-confirmed
-            // figure from dispatch), so the next restock request for this
-            // part defaults from genuine cost history.
-            part.setCostPrice(BigDecimal.valueOf(req.getAgreedUnitPrice()));
-            if (request != null && request.newRetailPrice() != null && request.newRetailPrice() > 0) {
-                part.setUnitPrice(BigDecimal.valueOf(request.newRetailPrice()));
-            }
-            sparePartRepository.save(part);
-        }
+        // AUTOMATION A: Update Live Inventory Stock (recorded as a PURCHASE movement).
+        // Records the real price actually paid (the supplier-confirmed figure
+        // from dispatch), so the next restock request defaults from genuine cost.
+        boolean inventoryUpdated = sparePartService.receivePurchase(
+                req.getPartCode(), req.getQuantityRequested(), req.getAgreedUnitPrice(),
+                request == null ? null : request.newRetailPrice(),
+                String.format("PO-%05d", req.getId())).isPresent();
 
         // AUTOMATION B: Accounts Payable invoice for the supplier-confirmed
         // value, linked to the supplier record, due on its payment terms.
@@ -203,11 +197,5 @@ public class SupplyRequestController {
             );
         }
         return ResponseEntity.ok("Order received. Inventory updated and invoice #" + saved.getInvoiceId() + " sent to Finance.");
-    }
-
-    private Optional<SparePart> findPart(String partCode) {
-        if (partCode == null) return Optional.empty();
-        List<SparePart> all = sparePartRepository.findAll();
-        return all.stream().filter(p -> p.getPartCode().equalsIgnoreCase(partCode)).findFirst();
     }
 }

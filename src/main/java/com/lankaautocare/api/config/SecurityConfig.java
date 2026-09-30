@@ -54,7 +54,8 @@ public class SecurityConfig {
                         .requestMatchers("/error").permitAll()
 
                         // 1. PARTS & INVENTORY
-                        .requestMatchers(HttpMethod.GET, "/api/parts", "/api/parts/**").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN", "TECHNICIAN", "SERVICE_CENTER_MANAGER", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
+                        // Finance reads stock value and the movement ledger.
+                        .requestMatchers(HttpMethod.GET, "/api/parts", "/api/parts/**").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN", "TECHNICIAN", "SERVICE_CENTER_MANAGER", "SYSTEM_ADMIN", "EXECUTIVE_OWNER", "ACCOUNTS_FINANCE_OFFICER")
                         .requestMatchers("/api/parts", "/api/parts/**").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
 
                         // 2. BOOKINGS & WORKSHOP

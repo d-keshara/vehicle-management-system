@@ -1,7 +1,7 @@
 package com.lankaautocare.api.controller;
 
+import com.lankaautocare.api.config.ApiExceptionHandler;
 import com.lankaautocare.api.entity.SparePart;
-import com.lankaautocare.api.entity.Supplier;
 import com.lankaautocare.api.service.SparePartService;
 import com.lankaautocare.api.service.SupplierService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,13 +10,18 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.util.List;
+import java.util.function.Supplier;
 
+// Stock only changes through SparePartService (jobs, POS, purchase orders, RMA,
+// or an explicit adjustment with a reason) — the old raw PUT /{id}/deduct that
+// bypassed all of that has been removed.
 @RestController
 @RequestMapping("/api/parts")
-@CrossOrigin(origins = "*")
 public class SparePartController {
+
+    private static final String MANAGERS = "'INVENTORY_MANAGER', 'SUPER_ADMIN'";
+    private static final String READERS = MANAGERS + ", 'SYSTEM_ADMIN', 'EXECUTIVE_OWNER', 'ACCOUNTS_FINANCE_OFFICER'";
 
     @Autowired
     private SparePartService sparePartService;
@@ -25,6 +30,15 @@ public class SparePartController {
     private SupplierService supplierService;
 
     public record RegisterWithInvoiceRequest(SparePart part, Long supplierId, Double costPerUnit) {}
+    public record AdjustRequest(Integer countedQuantity, String reason) {}
+
+    private static ResponseEntity<?> run(Supplier<Object> action) {
+        try {
+            return ResponseEntity.ok(action.get());
+        } catch (RuntimeException e) {
+            return ApiExceptionHandler.toResponse(e);
+        }
+    }
 
     @GetMapping
     public ResponseEntity<List<SparePart>> getAllParts() {
@@ -32,24 +46,15 @@ public class SparePartController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAnyAuthority(" + MANAGERS + ")")
     public ResponseEntity<?> addPart(@RequestBody SparePart part) {
-        // NEW: was missing the try/catch every other write endpoint has —
-        // the new duplicate-part-code check in the service would otherwise
-        // surface as an unhandled 500 instead of a clean validation message.
-        try {
-            return ResponseEntity.ok(sparePartService.addPart(part));
-        } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(e.getMessage());
-        }
+        return run(() -> sparePartService.addPart(part));
     }
 
-    // NEW: registering a brand-new part with its first batch of stock
-    // previously had no way to record what that stock actually cost or
-    // notify Finance — it just appeared in inventory with no paper trail.
-    // This wires up SparePartService.processSupplierDelivery(), which
-    // already existed but nothing ever called it.
+    // Registering a brand-new part with its first batch of stock records what
+    // that stock cost and raises the supplier invoice for Finance.
     @PostMapping("/register-with-invoice")
-    @PreAuthorize("hasAnyAuthority('INVENTORY_MANAGER', 'SUPER_ADMIN')")
+    @PreAuthorize("hasAnyAuthority(" + MANAGERS + ")")
     public ResponseEntity<?> registerWithInvoice(@RequestBody RegisterWithInvoiceRequest request) {
         if (request.part() == null) return ResponseEntity.badRequest().body("Part details are required.");
         if (request.supplierId() == null)
@@ -59,49 +64,68 @@ public class SparePartController {
         if (request.part().getCurrentStock() == null || request.part().getCurrentStock() <= 0)
             return ResponseEntity.badRequest().body("Initial stock must be greater than zero to record a purchase invoice.");
 
-        try {
-            Supplier supplier = supplierService.requireOrderable(request.supplierId(), Supplier.SPARE_PARTS);
+        return run(() -> {
+            com.lankaautocare.api.entity.Supplier supplier = supplierService.requireOrderable(request.supplierId(), com.lankaautocare.api.entity.Supplier.SPARE_PARTS);
             SparePart part = request.part();
             part.setCostPrice(BigDecimal.valueOf(request.costPerUnit()));
             double totalBatchCost = request.costPerUnit() * part.getCurrentStock();
-
-            SparePart saved = sparePartService.processSupplierDelivery(
-                    part, supplier, totalBatchCost, supplierService.dueDateFor(supplier)
-            );
-            return ResponseEntity.ok(saved);
-        } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(e.getMessage());
-        }
+            return sparePartService.processSupplierDelivery(part, supplier, totalBatchCost, supplierService.dueDateFor(supplier));
+        });
     }
 
-    // NEW: Handle Edit requests from the frontend
+    // Details only; stock is changed with /adjust.
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority(" + MANAGERS + ")")
     public ResponseEntity<?> updatePart(@PathVariable Long id, @RequestBody SparePart part) {
-        try {
-            return ResponseEntity.ok(sparePartService.updatePart(id, part));
-        } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(e.getMessage());
-        }
+        return run(() -> sparePartService.updatePart(id, part));
     }
 
-    // NEW: Handle Delete requests from the frontend
+    // Physical stock count correction, with a reason.
+    @PutMapping("/{id}/adjust")
+    @PreAuthorize("hasAnyAuthority(" + MANAGERS + ")")
+    public ResponseEntity<?> adjustStock(@PathVariable Long id, @RequestBody AdjustRequest request) {
+        return run(() -> sparePartService.adjustStock(id, request.countedQuantity(), request.reason()));
+    }
+
+    // Discontinue / reactivate (parts with history can't be deleted).
+    @PutMapping("/{id}/active")
+    @PreAuthorize("hasAnyAuthority(" + MANAGERS + ")")
+    public ResponseEntity<?> setActive(@PathVariable Long id, @RequestParam boolean value) {
+        return run(() -> sparePartService.setActive(id, value));
+    }
+
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority(" + MANAGERS + ")")
     public ResponseEntity<?> deletePart(@PathVariable Long id) {
-        try {
+        return run(() -> {
             sparePartService.deletePart(id);
-            return ResponseEntity.ok().body("Part deleted successfully");
-        } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(e.getMessage());
-        }
+            return "Part deleted successfully";
+        });
     }
 
-    @PutMapping("/{partId}/deduct")
-    public ResponseEntity<?> deductStock(@PathVariable Long partId, @RequestParam int quantity) {
-        try {
-            sparePartService.deductStock(partId, quantity);
-            return ResponseEntity.ok().body("Stock deducted successfully");
-        } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(e.getMessage());
-        }
+    // --- Stock ledger, low stock and reporting ---
+
+    @GetMapping("/{id}/movements")
+    @PreAuthorize("hasAnyAuthority(" + READERS + ")")
+    public ResponseEntity<?> movements(@PathVariable Long id) {
+        return run(() -> sparePartService.movementsFor(id));
+    }
+
+    @GetMapping("/movements")
+    @PreAuthorize("hasAnyAuthority(" + READERS + ")")
+    public ResponseEntity<?> recentMovements() {
+        return run(sparePartService::recentMovements);
+    }
+
+    @GetMapping("/low-stock")
+    @PreAuthorize("hasAnyAuthority(" + READERS + ")")
+    public ResponseEntity<?> lowStock() {
+        return run(sparePartService::lowStock);
+    }
+
+    @GetMapping("/summary")
+    @PreAuthorize("hasAnyAuthority(" + READERS + ")")
+    public ResponseEntity<?> summary() {
+        return run(sparePartService::summary);
     }
 }

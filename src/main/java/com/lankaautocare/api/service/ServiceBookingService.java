@@ -305,7 +305,7 @@ public class ServiceBookingService {
                 int qty = entry.getValue();
                 if (qty <= 0) throw bad("Part quantities must be positive.");
 
-                SparePart usedPart = sparePartService.deductStock(partId, qty);
+                SparePart usedPart = sparePartService.deductStock(partId, qty, StockMovement.JOB_USAGE, ref(booking));
                 double lineCost = usedPart.getUnitPrice().doubleValue() * qty;
                 baseCost += lineCost;
 

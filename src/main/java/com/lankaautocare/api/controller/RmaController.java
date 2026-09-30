@@ -2,10 +2,11 @@ package com.lankaautocare.api.controller;
 
 import com.lankaautocare.api.entity.RmaRequest;
 import com.lankaautocare.api.entity.SparePart;
+import com.lankaautocare.api.entity.StockMovement;
 import com.lankaautocare.api.entity.Supplier;
 import com.lankaautocare.api.repository.RmaRequestRepository;
-import com.lankaautocare.api.repository.SparePartRepository;
 import com.lankaautocare.api.service.AuditLogService;
+import com.lankaautocare.api.service.SparePartService;
 import com.lankaautocare.api.service.SupplierService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -40,7 +41,7 @@ public class RmaController {
     private RmaRequestRepository rmaRepository;
 
     @Autowired
-    private SparePartRepository sparePartRepository; // INJECTED FOR INVENTORY SYNC
+    private SparePartService sparePartService; // all stock changes go through the movement ledger
 
     @GetMapping
     @PreAuthorize("hasAnyAuthority('SUPPLIER', 'INVENTORY_MANAGER', 'ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN', 'SYSTEM_ADMIN', 'EXECUTIVE_OWNER')")
@@ -79,9 +80,7 @@ public class RmaController {
             return ResponseEntity.badRequest().body(e.getMessage());
         }
 
-        Optional<SparePart> partOpt = sparePartRepository.findAll().stream()
-                .filter(p -> p.getPartCode().equalsIgnoreCase(request.partCode()))
-                .findFirst();
+        Optional<SparePart> partOpt = sparePartService.findByCode(request.partCode());
         if (partOpt.isEmpty()) return ResponseEntity.badRequest().body("Part not found in the master inventory.");
         SparePart part = partOpt.get();
 
@@ -89,10 +88,6 @@ public class RmaController {
         if (part.getCurrentStock() < request.quantity()) {
             return ResponseEntity.badRequest().body("Insufficient stock. Cannot return more parts than currently exist in the database.");
         }
-
-        // Deduct the defective stock from the live catalog
-        part.setCurrentStock(part.getCurrentStock() - request.quantity());
-        sparePartRepository.save(part);
 
         // Credit value is what we PAID for the parts (cost price), which is
         // what the supplier refunds — not our retail selling price. Falls
@@ -107,7 +102,11 @@ public class RmaController {
         rma.setSupplierId(supplier.getId());
         rma.setSupplierName(supplier.getCompanyName());
         rma.setTotalValue(perUnit == null ? 0.0 : perUnit.multiply(BigDecimal.valueOf(request.quantity())).doubleValue());
-        return ResponseEntity.ok(rmaRepository.save(rma));
+        RmaRequest saved = rmaRepository.save(rma);
+
+        // Deduct the defective stock from the live catalog (recorded against the RMA).
+        sparePartService.deductStock(part.getPartID(), request.quantity(), StockMovement.RMA_OUT, String.format("RMA-%04d", saved.getId()));
+        return ResponseEntity.ok(saved);
     }
 
     // 2. SUPPLIER ACTION: AUTHORIZE THE RETURN
@@ -144,6 +143,7 @@ public class RmaController {
     }
 
     // 3. INVENTORY MANAGER ACTION: RECEIVE PHYSICAL REPLACEMENT
+    @Transactional
     @PutMapping("/{id}/receive-replacement")
     @PreAuthorize("hasAnyAuthority('INVENTORY_MANAGER', 'SUPER_ADMIN')")
     public ResponseEntity<?> receiveReplacement(@PathVariable Long id) {
@@ -158,16 +158,8 @@ public class RmaController {
             rma.setStatus("REPLACEMENT_RECEIVED");
             rmaRepository.save(rma);
 
-            // Inject the brand new replacement stock back into the catalog
-            Optional<SparePart> partOpt = sparePartRepository.findAll().stream()
-                    .filter(p -> p.getPartCode().equalsIgnoreCase(rma.getPartCode()))
-                    .findFirst();
-
-            if (partOpt.isPresent()) {
-                SparePart part = partOpt.get();
-                part.setCurrentStock(part.getCurrentStock() + rma.getQuantity());
-                sparePartRepository.save(part);
-            }
+            // Inject the brand new replacement stock back into the catalog (recorded against the RMA).
+            sparePartService.receiveReplacement(rma.getPartCode(), rma.getQuantity(), String.format("RMA-%04d", rma.getId()));
 
             return ResponseEntity.ok("Replacement received and stock injected successfully.");
         }
