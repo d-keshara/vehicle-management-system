@@ -9,6 +9,16 @@ import java.time.LocalDateTime;
 @Table(name = "service_booking")
 public class ServiceBooking {
 
+    // PENDING (requested) -> CONFIRMED (technician + bay assigned) -> IN_PROGRESS
+    // <-> DELAYED -> COMPLETED -> PAID, or CANCELLED. See ServiceBookingService.
+    public static final String PENDING = "PENDING";
+    public static final String CONFIRMED = "CONFIRMED";
+    public static final String IN_PROGRESS = "IN_PROGRESS";
+    public static final String DELAYED = "DELAYED";
+    public static final String COMPLETED = "COMPLETED";
+    public static final String PAID = "PAID";
+    public static final String CANCELLED = "CANCELLED";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long bookingID;
@@ -21,21 +31,47 @@ public class ServiceBooking {
     @Column(nullable = false)
     private String servicePackage;
 
+    // Package booked (null for legacy bookings that only stored the name).
+    private Long packageId;
+
+    // Package price at the time of booking; the default labour charge.
+    private Double quotedPrice;
+
+    // Minutes the job occupies a bay (from the package at booking time).
+    private Integer durationMinutes;
+
     @Column(nullable = false)
     private LocalDateTime preferredDate;
 
     @Column(nullable = false)
-    private String status = "PENDING";
+    private String status = PENDING;
 
+    // Legacy numeric id (unused: the old UI always sent 999). Kept for old rows.
     private Long assignedTechnicianID;
+    // Login of the technician assigned to the job.
+    private String assignedTechnicianUsername;
     private String assignedServiceBay;
     private String technicianName;
+
+    @Column(columnDefinition = "TEXT")
+    private String customerNotes;
 
     @Column(columnDefinition = "TEXT")
     private String managerNotes;
 
     @Column(columnDefinition = "TEXT")
     private String technicianNotes;
+
+    @Column(length = 500)
+    private String delayReason;
+
+    @Column(length = 500)
+    private String cancelReason;
+
+    private String cancelledBy;
+
+    private LocalDateTime startedAt;
+    private LocalDateTime completedAt;
 
     // --- REAL-WORLD STRICT FINANCIAL LINKAGE ---
     private Double totalPartsCost = 0.0;
@@ -55,5 +91,19 @@ public class ServiceBooking {
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();
+    }
+
+    // Bay time the job needs; legacy bookings without a duration count as an hour.
+    public int getEffectiveDurationMinutes() {
+        return durationMinutes == null || durationMinutes <= 0 ? 60 : durationMinutes;
+    }
+
+    public LocalDateTime getScheduledEnd() {
+        return preferredDate == null ? null : preferredDate.plusMinutes(getEffectiveDurationMinutes());
+    }
+
+    // Still occupying capacity (a bay / technician) in the schedule.
+    public boolean isActive() {
+        return PENDING.equals(status) || CONFIRMED.equals(status) || IN_PROGRESS.equals(status) || DELAYED.equals(status);
     }
 }

@@ -1,93 +1,181 @@
 package com.lankaautocare.api.controller;
 
-import com.lankaautocare.api.entity.ServiceBooking;
 import com.lankaautocare.api.dto.ServiceCompletionRequest;
 import com.lankaautocare.api.service.ServiceBookingService;
+import com.lankaautocare.api.service.ServiceBookingService.AssignRequest;
+import com.lankaautocare.api.service.ServiceBookingService.BookingRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
-import java.util.List;
+import java.time.LocalDate;
+import java.util.Map;
+import java.util.function.Supplier;
 
+// Requests are whitelisted records — the old endpoint saved the posted entity
+// as-is, so a customer could create a booking already marked PAID. Who may do
+// what to which job is enforced in ServiceBookingService.
 @RestController
 @RequestMapping("/api/bookings")
-@CrossOrigin(origins = "*")
 public class ServiceBookingController {
+
+    private static final String MANAGERS = "'SERVICE_CENTER_MANAGER', 'SUPER_ADMIN', 'SYSTEM_ADMIN'";
+    private static final String WORKSHOP = MANAGERS + ", 'TECHNICIAN'";
+    private static final String STAFF_READERS = WORKSHOP + ", 'CUSTOMER_RELATIONS_OFFICER', 'ACCOUNTS_FINANCE_OFFICER', 'EXECUTIVE_OWNER'";
 
     @Autowired
     private ServiceBookingService serviceBookingService;
 
-    @PostMapping
-    @PreAuthorize("hasAnyAuthority('CUSTOMER', 'CUSTOMER_RELATIONS_OFFICER', 'SERVICE_CENTER_MANAGER', 'SUPER_ADMIN')")
-    public ResponseEntity<ServiceBooking> createBooking(@RequestBody ServiceBooking booking) {
-        return ResponseEntity.ok(serviceBookingService.createBooking(booking));
+    private static ResponseEntity<?> run(Supplier<Object> action) {
+        try {
+            return ResponseEntity.ok(action.get());
+        } catch (ResponseStatusException e) {
+            return ResponseEntity.status(e.getStatusCode()).body(e.getReason());
+        } catch (RuntimeException e) {
+            // e.g. insufficient stock when deducting parts
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
     }
 
+    private static String field(Map<String, String> body, String key) {
+        return body == null ? null : body.get(key);
+    }
+
+    // --- Booking ---
+
+    @PostMapping
+    @PreAuthorize("hasAnyAuthority('CUSTOMER', 'CUSTOMER_RELATIONS_OFFICER', " + MANAGERS + ")")
+    public ResponseEntity<?> createBooking(@RequestBody BookingRequest request) {
+        return run(() -> serviceBookingService.createBooking(request));
+    }
+
+    @GetMapping("/availability")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<?> availability(@RequestParam String date, @RequestParam Long packageId) {
+        return run(() -> serviceBookingService.availability(LocalDate.parse(date), packageId));
+    }
+
+    @GetMapping("/rules")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<?> rules() {
+        return run(serviceBookingService::bookingRules);
+    }
+
+    // --- Reading ---
+
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('CUSTOMER_RELATIONS_OFFICER', 'SERVICE_CENTER_MANAGER', 'TECHNICIAN', 'ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
-    public ResponseEntity<List<ServiceBooking>> getAllBookings() {
-        return ResponseEntity.ok(serviceBookingService.getAllBookings());
+    @PreAuthorize("hasAnyAuthority(" + STAFF_READERS + ")")
+    public ResponseEntity<?> getAllBookings() {
+        return run(serviceBookingService::getAllBookings);
+    }
+
+    @GetMapping("/my-bookings")
+    @PreAuthorize("hasAuthority('CUSTOMER')")
+    public ResponseEntity<?> getMyBookings() {
+        return run(serviceBookingService::myBookings);
+    }
+
+    @GetMapping("/my-jobs")
+    @PreAuthorize("hasAuthority('TECHNICIAN')")
+    public ResponseEntity<?> getMyJobs() {
+        return run(serviceBookingService::myJobs);
+    }
+
+    @GetMapping("/active-jobs")
+    @PreAuthorize("hasAnyAuthority(" + WORKSHOP + ")")
+    public ResponseEntity<?> getActiveJobs() {
+        return run(serviceBookingService::getActiveWorkshopJobs);
+    }
+
+    @GetMapping("/vehicle/{regNo}/history")
+    @PreAuthorize("hasAnyAuthority(" + WORKSHOP + ", 'CUSTOMER_RELATIONS_OFFICER')")
+    public ResponseEntity<?> vehicleHistory(@PathVariable String regNo) {
+        return run(() -> serviceBookingService.vehicleHistory(regNo));
+    }
+
+    @GetMapping("/{id}/events")
+    @PreAuthorize("hasAnyAuthority('CUSTOMER', " + STAFF_READERS + ")")
+    public ResponseEntity<?> timeline(@PathVariable Long id) {
+        return run(() -> serviceBookingService.timeline(id));
+    }
+
+    @GetMapping("/{id}/assignment-options")
+    @PreAuthorize("hasAnyAuthority(" + MANAGERS + ")")
+    public ResponseEntity<?> assignmentOptions(@PathVariable Long id) {
+        return run(() -> serviceBookingService.assignmentOptions(id));
+    }
+
+    // --- Workflow ---
+
+    @PutMapping("/{id}/assign")
+    @PreAuthorize("hasAnyAuthority(" + MANAGERS + ")")
+    public ResponseEntity<?> assign(@PathVariable Long id, @RequestBody AssignRequest request) {
+        return run(() -> serviceBookingService.assign(id, request));
+    }
+
+    @PutMapping("/{id}/start")
+    @PreAuthorize("hasAnyAuthority(" + WORKSHOP + ")")
+    public ResponseEntity<?> start(@PathVariable Long id) {
+        return run(() -> serviceBookingService.start(id));
+    }
+
+    @PutMapping("/{id}/delay")
+    @PreAuthorize("hasAnyAuthority(" + WORKSHOP + ")")
+    public ResponseEntity<?> delay(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
+        return run(() -> serviceBookingService.delay(id, field(body, "reason")));
+    }
+
+    @PutMapping("/{id}/resume")
+    @PreAuthorize("hasAnyAuthority(" + WORKSHOP + ")")
+    public ResponseEntity<?> resume(@PathVariable Long id) {
+        return run(() -> serviceBookingService.resume(id));
     }
 
     @PutMapping("/{id}/complete")
-    @PreAuthorize("hasAnyAuthority('TECHNICIAN', 'SERVICE_CENTER_MANAGER', 'SUPER_ADMIN')")
-    public ResponseEntity<ServiceBooking> completeBooking(
-            @PathVariable Long id,
-            @RequestBody ServiceCompletionRequest request) {
-        return ResponseEntity.ok(serviceBookingService.completeService(id, request.getPartsUsed(), request.getTechnicianNotes(), request.getLaborCharge()));
-    }
-
-    // FIXED: Secure Personal Tunnel for Customer Dashboard
-    @GetMapping("/my-bookings")
-    @PreAuthorize("hasAuthority('CUSTOMER')")
-    public ResponseEntity<List<ServiceBooking>> getMyBookings() {
-        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-
-        // Null-safety check to clear IDE warnings
-        if (auth == null || auth.getName() == null) {
-            return ResponseEntity.status(401).build();
-        }
-
-        String currentUsername = auth.getName();
-
-        // Securely filters using the actual getCustomerUsername() field from your entity
-        List<ServiceBooking> myBookings = serviceBookingService.getAllBookings().stream()
-                .filter(b -> currentUsername.equalsIgnoreCase(b.getCustomerUsername()))
-                .toList();
-
-        return ResponseEntity.ok(myBookings);
-    }
-
-    @PutMapping("/{id}/status")
-    @PreAuthorize("hasAnyAuthority('TECHNICIAN', 'SERVICE_CENTER_MANAGER', 'SUPER_ADMIN')")
-    public ResponseEntity<ServiceBooking> updateLiveStatus(
-            @PathVariable Long id,
-            @RequestParam String status,
-            @RequestParam(required = false) Long technicianId) {
-        return ResponseEntity.ok(serviceBookingService.updateJobStatus(id, status, technicianId));
+    @PreAuthorize("hasAnyAuthority(" + WORKSHOP + ")")
+    public ResponseEntity<?> completeBooking(@PathVariable Long id, @RequestBody ServiceCompletionRequest request) {
+        return run(() -> serviceBookingService.completeService(id, request.getPartsUsed(), request.getTechnicianNotes(), request.getLaborCharge()));
     }
 
     @PutMapping("/{id}/pay")
     @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
-    public ResponseEntity<ServiceBooking> settlePayment(@PathVariable Long id) {
-        return ResponseEntity.ok(serviceBookingService.settlePayment(id));
+    public ResponseEntity<?> settlePayment(@PathVariable Long id) {
+        return run(() -> serviceBookingService.settlePayment(id));
     }
 
-    @GetMapping("/active-jobs")
-    @PreAuthorize("hasAnyAuthority('TECHNICIAN', 'SERVICE_CENTER_MANAGER', 'SUPER_ADMIN')")
-    public ResponseEntity<List<ServiceBooking>> getActiveJobs() {
-        return ResponseEntity.ok(serviceBookingService.getActiveWorkshopJobs());
+    @PutMapping("/{id}/cancel")
+    @PreAuthorize("hasAnyAuthority('CUSTOMER', 'CUSTOMER_RELATIONS_OFFICER', " + MANAGERS + ")")
+    public ResponseEntity<?> cancel(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
+        return run(() -> serviceBookingService.cancel(id, field(body, "reason")));
+    }
+
+    @PutMapping("/{id}/reschedule")
+    @PreAuthorize("hasAnyAuthority('CUSTOMER', 'CUSTOMER_RELATIONS_OFFICER', " + MANAGERS + ")")
+    public ResponseEntity<?> reschedule(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        return run(() -> serviceBookingService.reschedule(id, field(body, "preferredDate")));
+    }
+
+    @PutMapping("/{id}/requeue")
+    @PreAuthorize("hasAnyAuthority(" + MANAGERS + ")")
+    public ResponseEntity<?> requeue(@PathVariable Long id) {
+        return run(() -> serviceBookingService.requeue(id));
+    }
+
+    // Legacy: maps IN_PROGRESS / CANCELLED / PENDING onto the proper transitions.
+    @PutMapping("/{id}/status")
+    @PreAuthorize("hasAnyAuthority(" + WORKSHOP + ")")
+    public ResponseEntity<?> updateLiveStatus(@PathVariable Long id, @RequestParam String status) {
+        return run(() -> serviceBookingService.updateJobStatus(id, status));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('SERVICE_CENTER_MANAGER', 'SUPER_ADMIN')")
-    public ResponseEntity<?> cancelBooking(@PathVariable Long id) {
-        try {
+    @PreAuthorize("hasAnyAuthority(" + MANAGERS + ")")
+    public ResponseEntity<?> deleteBooking(@PathVariable Long id) {
+        return run(() -> {
             serviceBookingService.deleteBooking(id);
-            return ResponseEntity.ok().body("Booking successfully cancelled and removed from the queue.");
-        } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(e.getMessage());
-        }
+            return "Cancelled booking removed.";
+        });
     }
 }

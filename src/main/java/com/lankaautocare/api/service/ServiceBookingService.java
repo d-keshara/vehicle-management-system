@@ -1,76 +1,309 @@
 package com.lankaautocare.api.service;
 
-import com.lankaautocare.api.entity.PricingRule;
-import com.lankaautocare.api.entity.ServiceBooking;
-import com.lankaautocare.api.entity.SparePart;
-import com.lankaautocare.api.repository.PricingRuleRepository;
-import com.lankaautocare.api.repository.ServiceBookingRepository;
+import com.lankaautocare.api.entity.*;
+import com.lankaautocare.api.repository.*;
+import com.lankaautocare.api.util.EmailTemplates;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
-import java.util.Arrays;
-import java.util.List;
-import java.util.Map;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
 
+// Service Booking & Job Management (proposal Function 2): slot-based booking,
+// technician/bay assignment tied to the roster, a strict job status flow with a
+// timeline and customer emails, cancel/reschedule, and vehicle service history.
 @Service
 public class ServiceBookingService {
 
-    @Autowired
-    private ServiceBookingRepository serviceBookingRepository;
+    private static final Set<String> MANAGERS = Set.of("SERVICE_CENTER_MANAGER", "SUPER_ADMIN", "SYSTEM_ADMIN");
+    // Front desk can book, cancel and reschedule on a customer's behalf.
+    private static final Set<String> FRONT_DESK = Set.of("CUSTOMER_RELATIONS_OFFICER");
+    private static final List<String> ACTIVE = List.of(ServiceBooking.PENDING, ServiceBooking.CONFIRMED, ServiceBooking.IN_PROGRESS, ServiceBooking.DELAYED);
+    private static final int LONGEST_JOB_HOURS = 8;
+    private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("EEE d MMM yyyy, h:mm a");
 
-    @Autowired
-    private SparePartService sparePartService;
+    @Autowired private ServiceBookingRepository serviceBookingRepository;
+    @Autowired private BookingEventRepository eventRepository;
+    @Autowired private ServicePackageRepository packageRepository;
+    @Autowired private SparePartService sparePartService;
+    @Autowired private AuditLogService auditLogService;
+    @Autowired private PricingRuleRepository pricingRuleRepository;
+    @Autowired private LoyaltyService loyaltyService;
+    @Autowired private CustomerProfileService customerProfileService;
+    @Autowired private CustomerProfileRepository customerProfileRepository;
+    @Autowired private UserAccountRepository userAccountRepository;
+    @Autowired private StaffShiftRepository shiftRepository;
+    @Autowired private StaffLeaveRepository leaveRepository;
+    @Autowired private EmailService emailService;
 
-    @Autowired
-    private AuditLogService auditLogService;
+    @Value("${autocare.roster.bays:Bay 1 - Hydraulic Lift,Bay 2 - Alignment & Suspension,Bay 3 - Electrical Diagnostics,Bay 4 - Quick Express Lube}")
+    private List<String> bays;
+    @Value("${autocare.booking.open-hour:8}") private int openHour;
+    @Value("${autocare.booking.close-hour:18}") private int closeHour;
+    @Value("${autocare.booking.slot-minutes:60}") private int slotMinutes;
+    @Value("${autocare.booking.min-lead-minutes:60}") private int minLeadMinutes;
+    @Value("${autocare.booking.max-days-ahead:60}") private int maxDaysAhead;
+    @Value("${autocare.booking.change-cutoff-hours:12}") private int changeCutoffHours;
 
-    @Autowired
-    private PricingRuleRepository pricingRuleRepository;
+    public record BookingRequest(String vehicleRegNo, Long packageId, String preferredDate, String customerNotes,
+                                 String managerNotes, String assignedServiceBay, String technicianUsername) {}
+    public record AssignRequest(String technicianUsername, String bay, String managerNotes) {}
 
-    @Autowired
-    private LoyaltyService loyaltyService;
+    public static String ref(ServiceBooking b) {
+        return "JOB-" + b.getBookingID();
+    }
 
-    public ServiceBooking createBooking(ServiceBooking booking) {
-        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        String currentPrincipalName = (auth != null && auth.getName() != null) ? auth.getName() : "Unknown";
+    // --- Booking ------------------------------------------------------------------
 
-        boolean isCustomer = auth != null && auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("CUSTOMER"));
+    @Transactional
+    public ServiceBooking createBooking(BookingRequest req) {
+        Authentication auth = auth();
+        boolean isCustomer = hasRole(auth, "CUSTOMER");
+        ServicePackage pkg = packageRepository.findById(req.packageId() == null ? -1L : req.packageId())
+                .filter(ServicePackage::isActive)
+                .orElseThrow(() -> bad("Please choose an available service package."));
 
-        // Must be set before saving: it was set afterwards and never persisted, so
-        // "my bookings" and CRM service history always came back empty.
-        booking.setCustomerUsername(isCustomer ? currentPrincipalName : booking.getCustomerUsername());
-        ServiceBooking saved = serviceBookingRepository.save(booking);
+        ServiceBooking b = new ServiceBooking();
+        b.setVehicleRegNo(normaliseVehicle(req.vehicleRegNo()));
+        b.setServicePackage(pkg.getName());
+        b.setPackageId(pkg.getPackageId());
+        b.setQuotedPrice(pkg.getPrice());
+        b.setDurationMinutes(pkg.getDurationMinutes());
+        b.setStatus(ServiceBooking.PENDING);
 
         if (isCustomer) {
-            auditLogService.logAction("ONLINE_BOOKING", "Customer " + currentPrincipalName + " scheduled a new service appointment via web portal for vehicle: " + saved.getVehicleRegNo());
+            LocalDateTime when = parseWhen(req.preferredDate());
+            requireBookableSlot(when, pkg.getDurationMinutes(), null);
+            b.setPreferredDate(when);
+            b.setCustomerUsername(auth.getName());
+            b.setCustomerNotes(trim(req.customerNotes(), 500));
         } else {
-            auditLogService.logAction("JOB_CREATED", "Staff " + currentPrincipalName + " manually created a walk-in job card for vehicle: " + saved.getVehicleRegNo());
+            // Walk-in / phone booking by staff: any time (defaults to now), no slot grid.
+            LocalDateTime when = isBlank(req.preferredDate()) ? LocalDateTime.now().withSecond(0).withNano(0) : parseWhen(req.preferredDate());
+            if (when.isBefore(LocalDateTime.now().minusHours(1))) throw bad("A job can't be booked in the past.");
+            b.setPreferredDate(when);
+            b.setCustomerNotes(trim(req.customerNotes(), 500));
+            b.setManagerNotes(trim(req.managerNotes(), 1000));
+            // Link to the customer's web account when the vehicle is on file, so it
+            // shows in their garage, history and loyalty points.
+            customerProfileRepository.findFirstByVehicleRegNoIgnoreCase(b.getVehicleRegNo())
+                    .map(CustomerProfile::getUsername).ifPresent(b::setCustomerUsername);
         }
 
+        ServiceBooking saved = serviceBookingRepository.save(b);
+        record(saved, "BOOKED", null, saved.getStatus(), isCustomer ? "Booked online" : "Job card opened by " + auth.getName());
+        auditLogService.logAction(isCustomer ? "ONLINE_BOOKING" : "JOB_CREATED",
+                (isCustomer ? "Customer " : "Staff ") + auth.getName() + " booked " + ref(saved) + " (" + saved.getServicePackage() + ") for " + saved.getVehicleRegNo()
+                        + " on " + saved.getPreferredDate().format(WHEN));
+
+        // Staff can confirm straight away by assigning a technician and bay.
+        if (!isCustomer && hasAnyRole(auth, MANAGERS) && !isBlank(req.technicianUsername()) && !isBlank(req.assignedServiceBay())) {
+            return assign(saved.getBookingID(), new AssignRequest(req.technicianUsername(), req.assignedServiceBay(), null));
+        }
+        notifyCustomer(saved, "We've received your booking",
+                "Thank you for booking with us. The workshop will confirm your appointment and assign a technician shortly.", null);
         return saved;
     }
+
+    // Free slots for a day, for the customer booking page.
+    public List<Map<String, Object>> availability(LocalDate date, Long packageId) {
+        ServicePackage pkg = packageRepository.findById(packageId == null ? -1L : packageId)
+                .orElseThrow(() -> bad("Choose a service package first."));
+        List<Map<String, Object>> slots = new ArrayList<>();
+        LocalDateTime earliest = LocalDateTime.now().plusMinutes(minLeadMinutes);
+        for (LocalDateTime t = date.atTime(openHour, 0); !t.plusMinutes(pkg.getDurationMinutes()).isAfter(date.atTime(closeHour, 0)); t = t.plusMinutes(slotMinutes)) {
+            int used = overlapping(t, t.plusMinutes(pkg.getDurationMinutes()), null).size();
+            int remaining = Math.max(0, bays.size() - used);
+            Map<String, Object> slot = new LinkedHashMap<>();
+            slot.put("time", t.toString());
+            slot.put("remaining", remaining);
+            slot.put("available", remaining > 0 && !t.isBefore(earliest) && !date.isAfter(LocalDate.now().plusDays(maxDaysAhead)));
+            slots.add(slot);
+        }
+        return slots;
+    }
+
+    public Map<String, Object> bookingRules() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("openHour", openHour);
+        out.put("closeHour", closeHour);
+        out.put("slotMinutes", slotMinutes);
+        out.put("maxDaysAhead", maxDaysAhead);
+        out.put("changeCutoffHours", changeCutoffHours);
+        out.put("bays", bays);
+        return out;
+    }
+
+    // --- Reading --------------------------------------------------------------------
 
     public List<ServiceBooking> getAllBookings() {
         return serviceBookingRepository.findAll();
     }
 
+    public List<ServiceBooking> myBookings() {
+        return serviceBookingRepository.findByCustomerUsernameOrderByPreferredDateDesc(auth().getName());
+    }
+
+    // A technician's assigned jobs (active ones plus the last few finished).
+    public List<ServiceBooking> myJobs() {
+        return serviceBookingRepository.findByAssignedTechnicianUsernameOrderByPreferredDateAsc(auth().getName());
+    }
+
+    public List<ServiceBooking> getActiveWorkshopJobs() {
+        return serviceBookingRepository.findByStatusIn(List.of(ServiceBooking.IN_PROGRESS, ServiceBooking.DELAYED, "IN_BAY", "INSPECTING", "WASHING"));
+    }
+
+    // Past completed work on a vehicle, for diagnosis (proposal: technician views service history).
+    public List<ServiceBooking> vehicleHistory(String regNo) {
+        return serviceBookingRepository.findByVehicleRegNoIgnoreCaseAndStatusInOrderByPreferredDateDesc(
+                normaliseVehicle(regNo), List.of(ServiceBooking.COMPLETED, ServiceBooking.PAID));
+    }
+
+    public List<BookingEvent> timeline(Long id) {
+        ServiceBooking b = find(id);
+        Authentication auth = auth();
+        if (hasRole(auth, "CUSTOMER") && !auth.getName().equals(b.getCustomerUsername())) throw forbidden("This isn't your booking.");
+        return eventRepository.findByBookingBookingIDOrderByCreatedAtAsc(id);
+    }
+
+    // Technicians the manager can pick for a job, with roster/leave/clash flags, and bay availability.
+    public Map<String, Object> assignmentOptions(Long id) {
+        requireManager();
+        ServiceBooking b = find(id);
+        LocalDateTime start = b.getPreferredDate(), end = b.getScheduledEnd();
+        List<ServiceBooking> clashes = overlapping(start, end, id);
+
+        List<Map<String, Object>> techs = new ArrayList<>();
+        for (UserAccount u : userAccountRepository.findByRoleIgnoreCase("TECHNICIAN")) {
+            if (!u.isAccountEnabled()) continue;
+            Optional<StaffShift> shift = rosteredShift(u.getUsername(), start);
+            Map<String, Object> t = new LinkedHashMap<>();
+            t.put("username", u.getUsername());
+            t.put("fullName", u.getFullName());
+            t.put("shift", shift.map(StaffShift::getShiftType).orElse(null));
+            t.put("rosteredBay", shift.map(StaffShift::getAssignment).orElse(null));
+            t.put("onLeave", onLeave(u.getUsername(), start.toLocalDate()));
+            t.put("busyWith", clashes.stream().filter(c -> u.getUsername().equals(c.getAssignedTechnicianUsername())).map(ServiceBookingService::ref).findFirst().orElse(null));
+            t.put("available", shift.isPresent() && !(Boolean) t.get("onLeave") && t.get("busyWith") == null);
+            techs.add(t);
+        }
+        techs.sort(Comparator.comparing((Map<String, Object> t) -> !(Boolean) t.get("available")).thenComparing(t -> (String) t.get("fullName")));
+
+        List<Map<String, Object>> bayOptions = bays.stream().map(bay -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("bay", bay);
+            m.put("busyWith", clashes.stream().filter(c -> bay.equals(c.getAssignedServiceBay())).map(ServiceBookingService::ref).findFirst().orElse(null));
+            return m;
+        }).toList();
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("technicians", techs);
+        out.put("bays", bayOptions);
+        return out;
+    }
+
+    // --- Workflow -------------------------------------------------------------------
+
+    @Transactional
+    public ServiceBooking assign(Long id, AssignRequest req) {
+        requireManager();
+        ServiceBooking b = find(id);
+        if (!Set.of(ServiceBooking.PENDING, ServiceBooking.CONFIRMED).contains(b.getStatus())) {
+            throw bad("Only pending or confirmed bookings can be (re)assigned.");
+        }
+        UserAccount tech = validateAssignment(b, req.technicianUsername(), req.bay());
+        String from = b.getStatus();
+        boolean reassigned = ServiceBooking.CONFIRMED.equals(from);
+
+        b.setAssignedTechnicianUsername(tech.getUsername());
+        b.setTechnicianName(tech.getFullName());
+        b.setAssignedServiceBay(normaliseBay(req.bay()));
+        if (!isBlank(req.managerNotes())) b.setManagerNotes(trim(req.managerNotes(), 1000));
+        b.setStatus(ServiceBooking.CONFIRMED);
+        ServiceBooking saved = serviceBookingRepository.save(b);
+
+        record(saved, reassigned ? "REASSIGNED" : "CONFIRMED", from, ServiceBooking.CONFIRMED, tech.getFullName() + " · " + saved.getAssignedServiceBay());
+        auditLogService.logAction("JOB_ASSIGNED", ref(saved) + " assigned to " + tech.getFullName() + " in " + saved.getAssignedServiceBay());
+        if (!reassigned) {
+            notifyCustomer(saved, "Your appointment is confirmed",
+                    "Your service appointment is confirmed. Please bring your vehicle to the workshop at the time below.", null);
+        }
+        return saved;
+    }
+
+    @Transactional
+    public ServiceBooking start(Long id) {
+        ServiceBooking b = find(id);
+        requireTechOrManager(b);
+        if (!ServiceBooking.CONFIRMED.equals(b.getStatus())) {
+            throw bad(ServiceBooking.PENDING.equals(b.getStatus()) ? "Assign a technician and bay before starting the job." : "Only confirmed jobs can be started.");
+        }
+        if (b.getPreferredDate().toLocalDate().isAfter(LocalDate.now())) throw bad("This job is booked for " + b.getPreferredDate().format(WHEN) + " — it can't be started early.");
+
+        b.setStatus(ServiceBooking.IN_PROGRESS);
+        b.setStartedAt(LocalDateTime.now());
+        ServiceBooking saved = serviceBookingRepository.save(b);
+        record(saved, "STARTED", ServiceBooking.CONFIRMED, ServiceBooking.IN_PROGRESS, null);
+        auditLogService.logAction("JOB_STARTED", auth().getName() + " started " + ref(saved) + " on " + saved.getVehicleRegNo());
+        notifyCustomer(saved, "Work has started on your vehicle", "Our technician has started work on your vehicle.", null);
+        return saved;
+    }
+
+    @Transactional
+    public ServiceBooking delay(Long id, String reason) {
+        ServiceBooking b = find(id);
+        requireTechOrManager(b);
+        if (!ServiceBooking.IN_PROGRESS.equals(b.getStatus())) throw bad("Only jobs in progress can be marked delayed.");
+        String why = trim(reason, 500);
+        if (why == null || why.length() < 5) throw bad("Please tell the customer why the job is delayed.");
+
+        b.setStatus(ServiceBooking.DELAYED);
+        b.setDelayReason(why);
+        ServiceBooking saved = serviceBookingRepository.save(b);
+        record(saved, "DELAYED", ServiceBooking.IN_PROGRESS, ServiceBooking.DELAYED, why);
+        auditLogService.logAction("JOB_DELAYED", ref(saved) + ": " + why);
+        notifyCustomer(saved, "Your service is delayed", "We're sorry — work on your vehicle is taking longer than planned.", why);
+        return saved;
+    }
+
+    @Transactional
+    public ServiceBooking resume(Long id) {
+        ServiceBooking b = find(id);
+        requireTechOrManager(b);
+        if (!ServiceBooking.DELAYED.equals(b.getStatus())) throw bad("Only delayed jobs can be resumed.");
+        b.setStatus(ServiceBooking.IN_PROGRESS);
+        ServiceBooking saved = serviceBookingRepository.save(b);
+        record(saved, "RESUMED", ServiceBooking.DELAYED, ServiceBooking.IN_PROGRESS, null);
+        return saved;
+    }
+
     @Transactional
     public ServiceBooking completeService(Long bookingId, Map<Long, Integer> partsUsed, String technicianNotes, Double laborCharge) {
-        ServiceBooking booking = serviceBookingRepository.findById(bookingId)
-                .orElseThrow(() -> new RuntimeException("Booking not found with ID: " + bookingId));
+        ServiceBooking booking = find(bookingId);
+        requireTechOrManager(booking);
+        if (!Set.of(ServiceBooking.IN_PROGRESS, ServiceBooking.DELAYED).contains(booking.getStatus())) {
+            throw bad("Only jobs in progress can be completed.");
+        }
+        if (laborCharge != null && (laborCharge < 0 || laborCharge > 1_000_000)) throw bad("Labour charge must be between 0 and Rs. 1,000,000.");
+        String from = booking.getStatus();
 
         double baseCost = 0.0;
         StringBuilder summaryBuilder = new StringBuilder();
-
-        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        String techName = (auth != null) ? auth.getName() : "Unknown Tech";
+        String techName = auth().getName();
 
         // 1. Calculate Raw Parts Cost
         if (partsUsed != null && !partsUsed.isEmpty()) {
             for (Map.Entry<Long, Integer> entry : partsUsed.entrySet()) {
                 Long partId = entry.getKey();
                 int qty = entry.getValue();
+                if (qty <= 0) throw bad("Part quantities must be positive.");
 
                 SparePart usedPart = sparePartService.deductStock(partId, qty);
                 double lineCost = usedPart.getUnitPrice().doubleValue() * qty;
@@ -79,18 +312,15 @@ public class ServiceBookingService {
                 summaryBuilder.append(qty).append("x ").append(usedPart.getName())
                         .append(" (@ Rs.").append(usedPart.getUnitPrice()).append(")\n");
 
-                auditLogService.logAction("INVENTORY_DEDUCTED", "Workshop used " + qty + "x [" + usedPart.getPartCode() + "] " + usedPart.getName() + " for Job #" + bookingId + ". Pulled by: " + techName);
+                auditLogService.logAction("INVENTORY_DEDUCTED", "Workshop used " + qty + "x [" + usedPart.getPartCode() + "] " + usedPart.getName() + " for " + ref(booking) + ". Pulled by: " + techName);
             }
         }
 
-        // 2. Add Labor Charge to Subtotal
-        if (laborCharge != null && laborCharge > 0) {
-            baseCost += laborCharge;
-            booking.setLaborCharge(laborCharge);
-            summaryBuilder.append("\nManual Labor Charge: Rs.").append(String.format("%.2f", laborCharge)).append("\n");
-        } else {
-            booking.setLaborCharge(0.0);
-        }
+        // 2. Labour: the package price unless the technician enters a different charge.
+        double labour = laborCharge != null ? laborCharge : (booking.getQuotedPrice() != null ? booking.getQuotedPrice() : 0.0);
+        baseCost += labour;
+        booking.setLaborCharge(labour);
+        if (labour > 0) summaryBuilder.append("\nService / Labour (").append(booking.getServicePackage()).append("): Rs.").append(String.format("%.2f", labour)).append("\n");
 
         // 3. ENTERPRISE PRICING ENGINE (TAX & DISCOUNT CALCULATION)
         List<PricingRule> activeRules = pricingRuleRepository.findByIsActiveTrue();
@@ -105,7 +335,6 @@ public class ServiceBookingService {
             }
         }
 
-        // The Math
         double discountAmount = baseCost * (totalDiscountPercent / 100.0);
         double taxableAmount = baseCost - discountAmount;
         double taxAmount = taxableAmount * (totalTaxPercent / 100.0);
@@ -129,79 +358,334 @@ public class ServiceBookingService {
         }
         summaryBuilder.append("Net Billed Amount: Rs.").append(String.format("%.2f", finalNetTotal)).append("\n");
 
-        booking.setPartsUsedSummary(!summaryBuilder.isEmpty() ? summaryBuilder.toString() : "No parts used.");
-        booking.setTechnicianNotes(technicianNotes);
-        booking.setStatus("COMPLETED");
+        booking.setPartsUsedSummary(summaryBuilder.toString());
+        booking.setTechnicianNotes(trim(technicianNotes, 5000));
+        booking.setStatus(ServiceBooking.COMPLETED);
+        booking.setCompletedAt(LocalDateTime.now());
 
         ServiceBooking completed = serviceBookingRepository.save(booking);
-
-        auditLogService.logAction("JOB_COMPLETED", "Completed job #" + bookingId + " for " + booking.getVehicleRegNo() + ". Collected Net Total: Rs." + finalNetTotal);
-
+        record(completed, "COMPLETED", from, ServiceBooking.COMPLETED, "Net total Rs." + String.format("%.2f", finalNetTotal));
+        auditLogService.logAction("JOB_COMPLETED", "Completed " + ref(completed) + " for " + booking.getVehicleRegNo() + ". Net Total: Rs." + String.format("%.2f", finalNetTotal));
+        notifyCustomer(completed, "Your vehicle is ready for pickup",
+                "Good news — the work on your vehicle is complete and it's ready to collect.", completed.getTechnicianNotes());
         return completed;
     }
 
     @Transactional
     public ServiceBooking settlePayment(Long bookingId) {
-        ServiceBooking booking = serviceBookingRepository.findById(bookingId)
-                .orElseThrow(() -> new RuntimeException("Booking not found with ID: " + bookingId));
-
-        if (!"COMPLETED".equals(booking.getStatus())) {
-            throw new RuntimeException("Only COMPLETED jobs can be billed.");
+        ServiceBooking booking = find(bookingId);
+        if (!ServiceBooking.COMPLETED.equals(booking.getStatus())) {
+            throw bad("Only COMPLETED jobs can be billed.");
         }
 
-        booking.setStatus("PAID");
+        booking.setStatus(ServiceBooking.PAID);
         ServiceBooking savedBooking = serviceBookingRepository.save(booking);
-
-        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        String currentUsername = (auth != null) ? auth.getName() : "System";
+        record(savedBooking, "PAID", ServiceBooking.COMPLETED, ServiceBooking.PAID, null);
 
         auditLogService.logAction("PAYMENT_COLLECTED",
-                "Invoice settled for Job #" + bookingId + " (" + booking.getVehicleRegNo() + "). " +
-                        "Amount Collected: Rs." + booking.getNetTotal() + " by " + currentUsername);
+                "Invoice settled for " + ref(booking) + " (" + booking.getVehicleRegNo() + "). " +
+                        "Amount Collected: Rs." + booking.getNetTotal() + " by " + auth().getName());
 
         loyaltyService.awardServicePoints(savedBooking);
-
         return savedBooking;
     }
 
-    public ServiceBooking updateJobStatus(Long bookingId, String newStatus, Long technicianId) {
-        ServiceBooking booking = serviceBookingRepository.findById(bookingId)
-                .orElseThrow(() -> new RuntimeException("Booking not found with ID: " + bookingId));
+    // Customers: their own pending/confirmed booking, up to the cut-off.
+    // Front desk: pending/confirmed. Managers: anything not finished (reason required).
+    @Transactional
+    public ServiceBooking cancel(Long id, String reason) {
+        Authentication auth = auth();
+        ServiceBooking b = find(id);
+        String why = trim(reason, 500);
+        boolean manager = hasAnyRole(auth, MANAGERS);
 
-        booking.setStatus(newStatus.toUpperCase());
-
-        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        String currentUsername = (auth != null) ? auth.getName() : "Unknown";
-
-        if ("IN_PROGRESS".equalsIgnoreCase(newStatus) && technicianId != null) {
-            booking.setAssignedTechnicianID(technicianId);
-            booking.setTechnicianName(currentUsername);
-            auditLogService.logAction("JOB_STARTED", "Technician " + currentUsername + " started work on vehicle " + booking.getVehicleRegNo());
-        }
-        else if ("CANCELLED".equalsIgnoreCase(newStatus)) {
-            booking.setTechnicianName(currentUsername);
-            auditLogService.logAction("JOB_CANCELLED", "User " + currentUsername + " cancelled job for vehicle " + booking.getVehicleRegNo());
-        }
-        else if ("PENDING".equalsIgnoreCase(newStatus)) {
-            booking.setAssignedTechnicianID(null);
-            booking.setTechnicianName(null);
+        if (hasRole(auth, "CUSTOMER")) {
+            requireOwnChangeable(b);
+        } else if (manager) {
+            if (!b.isActive()) throw bad("This job can no longer be cancelled.");
+            if (why == null || why.length() < 3) throw bad("Please give a reason for cancelling.");
+        } else if (hasAnyRole(auth, FRONT_DESK)) {
+            if (!Set.of(ServiceBooking.PENDING, ServiceBooking.CONFIRMED).contains(b.getStatus())) throw bad("Only upcoming bookings can be cancelled from the front desk.");
+        } else {
+            throw forbidden("You can't cancel bookings.");
         }
 
-        return serviceBookingRepository.save(booking);
+        String from = b.getStatus();
+        b.setStatus(ServiceBooking.CANCELLED);
+        b.setCancelReason(why);
+        b.setCancelledBy(auth.getName());
+        ServiceBooking saved = serviceBookingRepository.save(b);
+        record(saved, "CANCELLED", from, ServiceBooking.CANCELLED, why);
+        auditLogService.logAction("JOB_CANCELLED", auth.getName() + " cancelled " + ref(saved) + " (" + saved.getVehicleRegNo() + ")" + (why != null ? ": " + why : ""));
+        notifyCustomer(saved, "Your booking has been cancelled",
+                hasRole(auth, "CUSTOMER") ? "As requested, your service booking has been cancelled." : "Your service booking has been cancelled by the workshop.", why);
+        return saved;
     }
 
-    public List<ServiceBooking> getActiveWorkshopJobs() {
-        List<String> activeStates = Arrays.asList("IN_BAY", "INSPECTING", "WASHING", "IN_PROGRESS");
-        return serviceBookingRepository.findByStatusIn(activeStates);
+    // Moving a booking frees its technician and bay; the workshop re-confirms it.
+    @Transactional
+    public ServiceBooking reschedule(Long id, String newTime) {
+        Authentication auth = auth();
+        ServiceBooking b = find(id);
+        boolean customer = hasRole(auth, "CUSTOMER");
+        if (customer) requireOwnChangeable(b);
+        else if (!hasAnyRole(auth, MANAGERS) && !hasAnyRole(auth, FRONT_DESK)) throw forbidden("You can't reschedule bookings.");
+        if (!Set.of(ServiceBooking.PENDING, ServiceBooking.CONFIRMED).contains(b.getStatus())) throw bad("Only upcoming bookings can be rescheduled.");
+
+        LocalDateTime when = parseWhen(newTime);
+        if (customer) requireBookableSlot(when, b.getEffectiveDurationMinutes(), b.getBookingID());
+        else if (when.isBefore(LocalDateTime.now())) throw bad("Choose a future time.");
+        if (when.equals(b.getPreferredDate())) throw bad("That's the current appointment time.");
+
+        String from = b.getStatus();
+        LocalDateTime old = b.getPreferredDate();
+        b.setPreferredDate(when);
+        b.setAssignedTechnicianUsername(null);
+        b.setTechnicianName(null);
+        b.setAssignedServiceBay(null);
+        b.setStatus(ServiceBooking.PENDING);
+        ServiceBooking saved = serviceBookingRepository.save(b);
+        record(saved, "RESCHEDULED", from, ServiceBooking.PENDING, "From " + old.format(WHEN) + " to " + when.format(WHEN));
+        auditLogService.logAction("JOB_RESCHEDULED", auth.getName() + " moved " + ref(saved) + " to " + when.format(WHEN));
+        notifyCustomer(saved, "Your booking has been rescheduled",
+                "Your appointment has moved to the new time below. The workshop will re-confirm your technician shortly.", null);
+        return saved;
     }
 
+    @Transactional
+    public ServiceBooking requeue(Long id) {
+        requireManager();
+        ServiceBooking b = find(id);
+        if (!ServiceBooking.CANCELLED.equals(b.getStatus())) throw bad("Only cancelled jobs can be re-queued.");
+        if (b.getPreferredDate().isBefore(LocalDateTime.now())) b.setPreferredDate(LocalDateTime.now().withSecond(0).withNano(0));
+        b.setStatus(ServiceBooking.PENDING);
+        b.setCancelReason(null);
+        b.setCancelledBy(null);
+        b.setAssignedTechnicianUsername(null);
+        b.setTechnicianName(null);
+        b.setAssignedServiceBay(null);
+        ServiceBooking saved = serviceBookingRepository.save(b);
+        record(saved, "REQUEUED", ServiceBooking.CANCELLED, ServiceBooking.PENDING, null);
+        return saved;
+    }
+
+    // Old /status endpoint: mapped onto the proper transitions so it can't set arbitrary states.
+    @Transactional
+    public ServiceBooking updateJobStatus(Long id, String newStatus) {
+        String s = newStatus == null ? "" : newStatus.trim().toUpperCase();
+        return switch (s) {
+            case ServiceBooking.IN_PROGRESS -> find(id).getStatus().equals(ServiceBooking.DELAYED) ? resume(id) : start(id);
+            case ServiceBooking.CANCELLED -> cancel(id, "Cancelled from the workshop");
+            case ServiceBooking.PENDING -> requeue(id);
+            default -> throw bad("Use the dedicated action for status " + s + ".");
+        };
+    }
+
+    @Transactional
     public void deleteBooking(Long bookingId) {
-        ServiceBooking booking = serviceBookingRepository.findById(bookingId)
-                .orElseThrow(() -> new RuntimeException("Error: Booking not found with ID: " + bookingId));
+        requireManager();
+        ServiceBooking booking = find(bookingId);
+        if (!ServiceBooking.CANCELLED.equals(booking.getStatus())) throw bad("Only cancelled bookings can be deleted.");
+        eventRepository.deleteByBookingId(bookingId);
+        serviceBookingRepository.delete(booking);
+        auditLogService.logAction("JOB_DELETED", "Deleted cancelled " + ref(booking) + " for vehicle: " + booking.getVehicleRegNo());
+    }
 
-        String regNo = booking.getVehicleRegNo();
-        serviceBookingRepository.deleteById(bookingId);
+    // Before technician assignment existed, starting a job stored the technician's
+    // username in technicianName only. Link those open jobs to the account so the
+    // technician can still complete them under the new ownership rules.
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    @Transactional
+    public void backfillLegacyTechnicians() {
+        int linked = 0;
+        for (ServiceBooking b : serviceBookingRepository.findByStatusIn(List.of(ServiceBooking.CONFIRMED, ServiceBooking.IN_PROGRESS, ServiceBooking.DELAYED))) {
+            if (b.getAssignedTechnicianUsername() != null || isBlank(b.getTechnicianName())) continue;
+            Optional<UserAccount> tech = userAccountRepository.findByUsername(b.getTechnicianName())
+                    .filter(u -> "TECHNICIAN".equals(u.getRole()));
+            if (tech.isPresent()) {
+                b.setAssignedTechnicianUsername(tech.get().getUsername());
+                b.setTechnicianName(tech.get().getFullName());
+                serviceBookingRepository.save(b);
+                linked++;
+            }
+        }
+        if (linked > 0) System.out.println("Booking backfill: linked " + linked + " open jobs to their technician accounts.");
+    }
 
-        auditLogService.logAction("JOB_DELETED", "Deleted job card for vehicle: " + regNo);
+    // --- helpers -------------------------------------------------------------------------
+
+    // The technician must be rostered for the job's start time, not on leave, and
+    // free; the bay must exist and be free for the job's whole window.
+    private UserAccount validateAssignment(ServiceBooking b, String technicianUsername, String rawBay) {
+        if (isBlank(technicianUsername)) throw bad("Choose a technician.");
+        UserAccount tech = userAccountRepository.findByUsername(technicianUsername.trim())
+                .filter(u -> "TECHNICIAN".equals(u.getRole()) && u.isAccountEnabled())
+                .orElseThrow(() -> bad("That person isn't an active technician."));
+        String bay = normaliseBay(rawBay);
+        LocalDateTime start = b.getPreferredDate(), end = b.getScheduledEnd();
+
+        if (onLeave(tech.getUsername(), start.toLocalDate())) throw bad(tech.getFullName() + " is on approved leave that day.");
+        if (rosteredShift(tech.getUsername(), start).isEmpty()) {
+            throw bad(tech.getFullName() + " isn't rostered for " + start.format(WHEN) + ". Add a shift on the roster first.");
+        }
+        for (ServiceBooking other : overlapping(start, end, b.getBookingID())) {
+            if (tech.getUsername().equals(other.getAssignedTechnicianUsername())) {
+                throw bad(tech.getFullName() + " is already on " + ref(other) + " at that time.");
+            }
+            if (bay.equals(other.getAssignedServiceBay())) {
+                throw bad(bay + " is already booked for " + ref(other) + " at that time.");
+            }
+        }
+        return tech;
+    }
+
+    // The technician's roster shift that covers the given moment.
+    private Optional<StaffShift> rosteredShift(String username, LocalDateTime at) {
+        List<StaffShift> candidates = new ArrayList<>(shiftRepository.findByStaffUsernameAndShiftDate(username, at.toLocalDate()));
+        // An afternoon shift starting the previous day runs until midnight only, so same-day is enough;
+        // a NIGHT shift is dated the day it starts (00:00).
+        return candidates.stream()
+                .filter(s -> !Set.of(StaffShift.CANCELLED, StaffShift.ABSENT).contains(s.getStatus()))
+                .filter(s -> s.getScheduledStart() != null && !at.isBefore(s.getScheduledStart()) && at.isBefore(s.getScheduledEnd()))
+                .findFirst();
+    }
+
+    private boolean onLeave(String username, LocalDate date) {
+        return !leaveRepository.findOverlappingFor(username, Set.of(StaffLeave.APPROVED), date, date).isEmpty();
+    }
+
+    // Active bookings overlapping [start, end), optionally ignoring one booking.
+    private List<ServiceBooking> overlapping(LocalDateTime start, LocalDateTime end, Long excludeId) {
+        return serviceBookingRepository.findActiveNear(ACTIVE, start.minusHours(LONGEST_JOB_HOURS), end).stream()
+                .filter(o -> !o.getBookingID().equals(excludeId))
+                .filter(o -> o.getPreferredDate().isBefore(end) && o.getScheduledEnd().isAfter(start))
+                .toList();
+    }
+
+    // Customer bookings must sit on the slot grid, within opening hours, ahead of
+    // the minimum lead time, and where a bay is still free.
+    private void requireBookableSlot(LocalDateTime when, int durationMinutes, Long excludeId) {
+        if (when.isBefore(LocalDateTime.now().plusMinutes(minLeadMinutes))) throw bad("Please choose a time at least " + minLeadMinutes + " minutes from now.");
+        if (when.toLocalDate().isAfter(LocalDate.now().plusDays(maxDaysAhead))) throw bad("Bookings open " + maxDaysAhead + " days ahead.");
+        LocalDateTime open = when.toLocalDate().atTime(openHour, 0);
+        if (when.isBefore(open) || when.plusMinutes(durationMinutes).isAfter(when.toLocalDate().atTime(closeHour, 0))) {
+            throw bad("The workshop is open " + openHour + ":00–" + closeHour + ":00 and this service must finish by closing.");
+        }
+        if (Duration.between(open, when).toMinutes() % slotMinutes != 0) throw bad("Please choose one of the listed time slots.");
+        if (overlapping(when, when.plusMinutes(durationMinutes), excludeId).size() >= bays.size()) {
+            throw bad("That time slot is fully booked — please choose another.");
+        }
+    }
+
+    private void requireOwnChangeable(ServiceBooking b) {
+        if (!auth().getName().equals(b.getCustomerUsername())) throw forbidden("This isn't your booking.");
+        if (!Set.of(ServiceBooking.PENDING, ServiceBooking.CONFIRMED).contains(b.getStatus())) throw bad("This booking can no longer be changed.");
+        if (LocalDateTime.now().isAfter(b.getPreferredDate().minusHours(changeCutoffHours))) {
+            throw bad("Bookings can be changed up to " + changeCutoffHours + " hours before the appointment. Please call the workshop.");
+        }
+    }
+
+    private void requireManager() {
+        if (!hasAnyRole(auth(), MANAGERS)) throw forbidden("Only the service center manager can do this.");
+    }
+
+    // The assigned technician, or a manager.
+    private void requireTechOrManager(ServiceBooking b) {
+        Authentication auth = auth();
+        if (hasAnyRole(auth, MANAGERS)) return;
+        if (hasRole(auth, "TECHNICIAN") && auth.getName().equals(b.getAssignedTechnicianUsername())) return;
+        throw forbidden("This job is assigned to another technician.");
+    }
+
+    private void record(ServiceBooking b, String action, String from, String to, String note) {
+        BookingEvent e = new BookingEvent();
+        e.setBooking(b);
+        e.setAction(action);
+        e.setFromStatus(from);
+        e.setToStatus(to);
+        e.setNote(note);
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        e.setPerformedBy(auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getName()) ? auth.getName() : "SYSTEM_AUTO");
+        eventRepository.save(e);
+    }
+
+    private void notifyCustomer(ServiceBooking b, String headline, String message, String note) {
+        Optional<CustomerProfile> profile = b.getCustomerUsername() != null
+                ? customerProfileService.findForUser(b.getCustomerUsername())
+                : Optional.empty();
+        if (profile.isEmpty()) profile = customerProfileRepository.findFirstByVehicleRegNoIgnoreCase(b.getVehicleRegNo());
+        String email = profile.map(CustomerProfile::getEmail)
+                .or(() -> b.getCustomerUsername() == null ? Optional.empty()
+                        : userAccountRepository.findByUsername(b.getCustomerUsername()).map(UserAccount::getEmail))
+                .orElse(null);
+        if (email == null) return;
+        String name = profile.map(CustomerProfile::getName).orElse("Customer");
+
+        List<String[]> rows = new ArrayList<>();
+        rows.add(new String[]{"Job", ref(b)});
+        rows.add(new String[]{"Vehicle", b.getVehicleRegNo()});
+        rows.add(new String[]{"Service", b.getServicePackage()});
+        rows.add(new String[]{"Appointment", b.getPreferredDate().format(WHEN)});
+        rows.add(new String[]{"Status", b.getStatus().replace('_', ' ')});
+        if (b.getAssignedServiceBay() != null) rows.add(new String[]{"Bay", b.getAssignedServiceBay()});
+        if (ServiceBooking.COMPLETED.equals(b.getStatus()) && b.getNetTotal() != null) {
+            rows.add(new String[]{"Amount due", "Rs. " + String.format("%,.2f", b.getNetTotal())});
+        }
+        EmailTemplates.Email mail = EmailTemplates.bookingUpdate(name, ref(b), headline, message, rows.toArray(new String[0][]), note);
+        emailService.sendHtmlEmail(email, mail.subject(), mail.html(), mail.text());
+    }
+
+    private ServiceBooking find(Long id) {
+        return serviceBookingRepository.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found."));
+    }
+
+    private String normaliseBay(String raw) {
+        if (isBlank(raw)) throw bad("Choose a service bay.");
+        return bays.stream().filter(b -> b.equalsIgnoreCase(raw.trim())).findFirst()
+                .orElseThrow(() -> bad("Unknown service bay: " + raw));
+    }
+
+    private static String normaliseVehicle(String raw) {
+        String v = raw == null ? "" : raw.trim().toUpperCase().replaceAll("\\s+", " ");
+        if (v.length() < 3 || v.length() > 20) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter a valid vehicle registration number.");
+        return v;
+    }
+
+    private static LocalDateTime parseWhen(String value) {
+        try {
+            return LocalDateTime.parse(value.trim()).withSecond(0).withNano(0);
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a valid date and time.");
+        }
+    }
+
+    private static String trim(String s, int max) {
+        if (s == null || s.isBlank()) return null;
+        String t = s.trim();
+        return t.length() > max ? t.substring(0, max) : t;
+    }
+
+    private static boolean isBlank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    private static Authentication auth() {
+        return SecurityContextHolder.getContext().getAuthentication();
+    }
+
+    private static boolean hasRole(Authentication auth, String role) {
+        return auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals(role));
+    }
+
+    private static boolean hasAnyRole(Authentication auth, Set<String> roles) {
+        return auth.getAuthorities().stream().anyMatch(a -> roles.contains(a.getAuthority()));
+    }
+
+    private static ResponseStatusException bad(String msg) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, msg);
+    }
+
+    private static ResponseStatusException forbidden(String msg) {
+        return new ResponseStatusException(HttpStatus.FORBIDDEN, msg);
     }
 }

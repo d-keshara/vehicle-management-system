@@ -60,6 +60,10 @@ public class SecurityConfig {
                         // 2. BOOKINGS & WORKSHOP
                         .requestMatchers(HttpMethod.GET, "/api/bookings/my-bookings").hasAuthority("CUSTOMER")
                         .requestMatchers("/api/bookings", "/api/bookings/**").authenticated()
+                        // Service packages: everyone signed in can see what's bookable; the
+                        // service center manager and admins maintain the catalogue.
+                        .requestMatchers(HttpMethod.GET, "/api/service-packages").authenticated()
+                        .requestMatchers("/api/service-packages", "/api/service-packages/**").hasAnyAuthority("SERVICE_CENTER_MANAGER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
 
                         // 3. FINANCIALS
                         .requestMatchers(HttpMethod.GET, "/api/salary/my-salary", "/api/salary/*/payslip").authenticated()

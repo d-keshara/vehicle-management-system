@@ -127,6 +127,28 @@ public final class EmailTemplates {
         return new Email(subject, wrap(subject, body), text);
     }
 
+    // --- Workshop: booking / job progress update to the customer ---------------
+    // headline/message are fixed wording from the caller; note is staff input.
+    public static Email bookingUpdate(String customerName, String jobRef, String headline, String message,
+                                      String[][] details, String note) {
+        String subject = "[" + jobRef + "] " + headline;
+        String[][] rows = new String[details.length][];
+        for (int i = 0; i < details.length; i++) rows[i] = new String[]{esc(details[i][0]), esc(details[i][1])};
+
+        String body = p("Dear " + esc(customerName) + ",")
+                + p(esc(message))
+                + detailsTable(rows)
+                + (note != null && !note.isBlank()
+                        ? p("<strong>Note from the workshop:</strong><br>" + esc(note).replace("\n", "<br>")) : "")
+                + small("You can follow this job, reschedule or cancel from the My Garage page of your " + BRAND + " account.");
+
+        StringBuilder text = new StringBuilder("Dear " + customerName + ",\n\n" + message + "\n\n");
+        for (String[] d : details) text.append(d[0]).append(": ").append(d[1]).append("\n");
+        if (note != null && !note.isBlank()) text.append("\nNote from the workshop:\n").append(note).append("\n");
+        text.append("\nYou can follow this job from the My Garage page of your account.\n\n").append(BRAND);
+        return new Email(subject, wrap(subject, body), text.toString());
+    }
+
     // --- CRM: SLA breach alert to the Customer Relations desk -------------------
     public static Email ticketEscalated(String ticketRef, String customerName, String category, String priority,
                                         int level, String assignedTo, String reportedAt, String description) {
