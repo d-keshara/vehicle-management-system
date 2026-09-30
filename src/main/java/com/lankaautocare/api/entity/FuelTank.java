@@ -3,6 +3,8 @@ package com.lankaautocare.api.entity;
 import jakarta.persistence.*;
 import lombok.Data;
 
+import java.math.BigDecimal;
+
 @Entity
 @Data
 @Table(name = "fuel_tank")
@@ -22,6 +24,11 @@ public class FuelTank {
     private Double currentStock;
 
     // NEW: Enterprise Pricing Truth
-    @Column(nullable = false)
-    private Double pricePerLiter = 0.0;
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal pricePerLiter = BigDecimal.ZERO;
+
+    // Stock level (liters) at or below which the tank needs reordering.
+    // Nullable: tanks without one fall back to a 20%-of-capacity warning.
+    @Column(nullable = true)
+    private Double reorderLevel;
 }

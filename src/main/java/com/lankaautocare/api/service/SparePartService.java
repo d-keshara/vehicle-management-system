@@ -3,6 +3,7 @@ package com.lankaautocare.api.service;
 import com.lankaautocare.api.entity.AccountsPayable;
 import com.lankaautocare.api.entity.DebtLedger;
 import com.lankaautocare.api.entity.SparePart;
+import com.lankaautocare.api.entity.Supplier;
 import com.lankaautocare.api.repository.AccountsPayableRepository;
 import com.lankaautocare.api.repository.DebtLedgerRepository;
 import com.lankaautocare.api.repository.SparePartRepository;
@@ -33,18 +34,30 @@ public class SparePartService {
 
     // Standard inventory addition (Restored to fix controller compilation)
     public SparePart addPart(SparePart part) {
+        // NEW: without this, two parts could silently share a partCode.
+        // SupplyRequestController.receiveOrder() matches the part to restock
+        // by partCode.equalsIgnoreCase(...).findFirst() — if two rows share a
+        // code, a purchase order could credit stock to the wrong one with no
+        // error at all.
+        if (sparePartRepository.findAll().stream().anyMatch(p -> p.getPartCode().equalsIgnoreCase(part.getPartCode()))) {
+            throw new RuntimeException("A part with code " + part.getPartCode() + " already exists.");
+        }
         return sparePartRepository.save(part);
     }
 
     // --- ENTERPRISE FIX: Unified Inventory & Debt Synchronization ---
     @Transactional
-    public SparePart processSupplierDelivery(SparePart part, String supplierName, Double totalBatchCost, LocalDate invoiceDueDate) {
-        // 1. Log the physical inventory to the shelf
-        SparePart savedPart = sparePartRepository.save(part);
+    public SparePart processSupplierDelivery(SparePart part, Supplier supplier, Double totalBatchCost, LocalDate invoiceDueDate) {
+        String supplierName = supplier.getCompanyName();
+        // 1. Log the physical inventory to the shelf — routed through addPart()
+        // rather than saving directly, so the duplicate-part-code guard
+        // applies here too, not just on the plain "Register to Inventory" path.
+        SparePart savedPart = addPart(part);
 
         // 2. Automatically generate the Finance Invoice
         AccountsPayable invoice = new AccountsPayable();
         invoice.setSupplierName(supplierName);
+        invoice.setSupplierId(supplier.getId());
         invoice.setSupplyCategory("SPARE_PARTS");
         invoice.setTotalInvoiceAmount(totalBatchCost);
         invoice.setAmountPaid(0.0);
@@ -73,6 +86,14 @@ public class SparePartService {
 
     public SparePart updatePart(Long id, SparePart updatedPart) {
         return sparePartRepository.findById(id).map(part -> {
+            // NEW: same duplicate-code protection as addPart(), but allowing
+            // a part to keep its own existing code unchanged.
+            boolean codeTakenByAnotherPart = sparePartRepository.findAll().stream()
+                    .anyMatch(p -> !p.getPartID().equals(id) && p.getPartCode().equalsIgnoreCase(updatedPart.getPartCode()));
+            if (codeTakenByAnotherPart) {
+                throw new RuntimeException("Part code " + updatedPart.getPartCode() + " is already used by another part.");
+            }
+
             part.setPartCode(updatedPart.getPartCode());
             part.setName(updatedPart.getName());
             part.setCategory(updatedPart.getCategory());

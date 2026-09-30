@@ -1,44 +1,45 @@
 package com.lankaautocare.api.controller;
 
 import com.lankaautocare.api.entity.PumpAssignment;
-import com.lankaautocare.api.entity.FuelSale;
 import com.lankaautocare.api.entity.ShiftHandover;
 import com.lankaautocare.api.entity.UserAccount;
 import com.lankaautocare.api.repository.PumpAssignmentRepository;
-import com.lankaautocare.api.repository.FuelSaleRepository;
-import com.lankaautocare.api.repository.ShiftHandoverRepository;
 import com.lankaautocare.api.repository.UserAccountRepository;
-import com.lankaautocare.api.service.AuditLogService;
+import com.lankaautocare.api.service.PumpShiftService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+// CORS is handled globally by SecurityConfig's CorsConfigurationSource.
 @RestController
 @RequestMapping("/api/pumps")
-@CrossOrigin(origins = "*")
 public class PumpAssignmentController {
 
     @Autowired
     private PumpAssignmentRepository pumpAssignmentRepository;
 
     @Autowired
-    private FuelSaleRepository fuelSaleRepository;
-
-    @Autowired
     private UserAccountRepository userAccountRepository;
 
     @Autowired
-    private ShiftHandoverRepository shiftHandoverRepository; // NEW: Injected Repository
+    private PumpShiftService pumpShiftService;
 
-    @Autowired
-    private AuditLogService auditLogService;
+    public record AssignRequest(Integer pumpNumber, String attendantUsername, Double openingMeterReading) {}
+    public record CountRequest(Double declaredCash, Double closingMeterReading) {}
+    public record ReviewRequest(String note) {}
+
+    // The station's pump numbers, so the UI doesn't hard-code them.
+    @GetMapping("/numbers")
+    @PreAuthorize("hasAnyAuthority('FUEL_STATION_SUPERVISOR', 'FUEL_ATTENDANT', 'SUPER_ADMIN', 'EXECUTIVE_OWNER')")
+    public ResponseEntity<List<Integer>> getPumpNumbers() {
+        return ResponseEntity.ok(pumpShiftService.getPumpNumbers());
+    }
 
     @GetMapping("/attendants")
     @PreAuthorize("hasAnyAuthority('FUEL_STATION_SUPERVISOR', 'SUPER_ADMIN', 'EXECUTIVE_OWNER')")
@@ -55,98 +56,77 @@ public class PumpAssignmentController {
         return ResponseEntity.ok(pumpAssignmentRepository.findByStatus("ACTIVE"));
     }
 
-    // NEW: Allow Finance to fetch pending shift handovers
     @GetMapping("/handovers")
-    @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'FUEL_STATION_SUPERVISOR' , 'SUPER_ADMIN', 'EXECUTIVE_OWNER')")
-    public ResponseEntity<List<ShiftHandover>> getPendingHandovers() {
-        return ResponseEntity.ok(shiftHandoverRepository.findAll());
+    @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'FUEL_STATION_SUPERVISOR', 'SUPER_ADMIN', 'EXECUTIVE_OWNER')")
+    public ResponseEntity<List<ShiftHandover>> getHandovers() {
+        return ResponseEntity.ok(pumpShiftService.getAllHandovers());
     }
 
-    // NEW: Allow Finance to approve a shift
+    // Finance approves a counted shift. A note is required when cash or
+    // meter variance is outside tolerance.
     @PutMapping("/handovers/{id}/approve")
     @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
-    public ResponseEntity<?> approveHandover(@PathVariable Long id) {
-        ShiftHandover handover = shiftHandoverRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Handover report not found."));
+    public ResponseEntity<?> approveHandover(@PathVariable Long id, @RequestBody(required = false) ReviewRequest request) {
+        try {
+            return ResponseEntity.ok(pumpShiftService.approveHandover(id, request == null ? null : request.note()));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
 
-        handover.setStatus("APPROVED");
-        shiftHandoverRepository.save(handover);
+    // Finance sends a shift back to the supervisor for a recount.
+    @PutMapping("/handovers/{id}/reject")
+    @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
+    public ResponseEntity<?> rejectHandover(@PathVariable Long id, @RequestBody(required = false) ReviewRequest request) {
+        try {
+            return ResponseEntity.ok(pumpShiftService.rejectHandover(id, request == null ? null : request.note()));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
 
-        String auditor = SecurityContextHolder.getContext().getAuthentication().getName();
-        auditLogService.logAction("HANDOVER_APPROVED", "Finance Officer " + auditor + " approved shift handover ID " + id);
-
-        return ResponseEntity.ok().body("Handover securely approved and moved to corporate ledger.");
+    // Supervisor enters the cash count + closing meter for an auto-closed
+    // shift, or recounts one Finance rejected.
+    @PutMapping("/handovers/{id}/count")
+    @PreAuthorize("hasAnyAuthority('FUEL_STATION_SUPERVISOR', 'SUPER_ADMIN')")
+    public ResponseEntity<?> submitCount(@PathVariable Long id, @RequestBody CountRequest request) {
+        try {
+            return ResponseEntity.ok(pumpShiftService.submitCount(id, request.declaredCash(), request.closingMeterReading()));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
     }
 
     @PostMapping("/assign")
     @PreAuthorize("hasAnyAuthority('FUEL_STATION_SUPERVISOR', 'SUPER_ADMIN')")
-    public ResponseEntity<?> assignPump(@RequestBody PumpAssignment assignment) {
-        List<PumpAssignment> existingPump = pumpAssignmentRepository.findByPumpNumberAndStatus(assignment.getPumpNumber(), "ACTIVE");
-        for (PumpAssignment p : existingPump) {
-            p.setStatus("ENDED");
-            pumpAssignmentRepository.save(p);
+    public ResponseEntity<?> assignPump(@RequestBody AssignRequest request) {
+        try {
+            return ResponseEntity.ok(pumpShiftService.assignPump(
+                    request.pumpNumber(), request.attendantUsername(), request.openingMeterReading()));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
         }
-
-        List<PumpAssignment> existingAttendant = pumpAssignmentRepository.findByAttendantUsernameAndStatus(assignment.getAttendantUsername(), "ACTIVE");
-        for (PumpAssignment p : existingAttendant) {
-            p.setStatus("ENDED");
-            pumpAssignmentRepository.save(p);
-        }
-
-        assignment.setStatus("ACTIVE");
-        PumpAssignment saved = pumpAssignmentRepository.save(assignment);
-
-        String currentManager = SecurityContextHolder.getContext().getAuthentication().getName();
-        auditLogService.logAction("PUMP_ALLOCATED", "Supervisor " + currentManager + " assigned Attendant " + assignment.getAttendantUsername() + " to Pump " + assignment.getPumpNumber());
-
-        return ResponseEntity.ok(saved);
     }
 
     @PostMapping("/close-shift/{pumpNumber}")
     @PreAuthorize("hasAnyAuthority('FUEL_STATION_SUPERVISOR', 'SUPER_ADMIN')")
-    public ResponseEntity<?> closeShift(@PathVariable Integer pumpNumber, @RequestBody Map<String, Double> payload) {
-        Double declaredCash = payload.getOrDefault("declaredCash", 0.0);
-
-        List<PumpAssignment> existing = pumpAssignmentRepository.findByPumpNumberAndStatus(pumpNumber, "ACTIVE");
-        if (existing.isEmpty()) {
-            return ResponseEntity.badRequest().body("No active shift found on Pump " + pumpNumber);
+    public ResponseEntity<?> closeShift(@PathVariable Integer pumpNumber, @RequestBody CountRequest request) {
+        try {
+            ShiftHandover h = pumpShiftService.closeShift(pumpNumber, request.declaredCash(), request.closingMeterReading());
+            // Not Map.of: it rejects nulls, and the meter fields are null for
+            // shifts opened before meter readings existed.
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("expectedCash", h.getExpectedCash());
+            body.put("nonCashSales", h.getNonCashSales());
+            body.put("declaredCash", h.getDeclaredCash());
+            body.put("variance", h.getVariance());
+            body.put("meterLiters", h.getMeterLiters());
+            body.put("recordedLiters", h.getRecordedLiters());
+            body.put("literVariance", h.getLiterVariance());
+            body.put("message", "Shift closed. Handover sent to Finance.");
+            return ResponseEntity.ok(body);
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
         }
-
-        PumpAssignment assignment = existing.get(0);
-        String supervisor = SecurityContextHolder.getContext().getAuthentication().getName();
-
-        List<FuelSale> shiftSales = fuelSaleRepository.findAll().stream()
-                .filter(s -> assignment.getAttendantUsername().equals(s.getAttendantName()))
-                .filter(s -> s.getSaleDate() != null && s.getSaleDate().isAfter(assignment.getShiftStartedAt()))
-                .collect(Collectors.toList());
-
-        double expectedCash = shiftSales.stream().mapToDouble(FuelSale::getTotalCost).sum();
-        double variance = declaredCash - expectedCash;
-
-        assignment.setStatus("ENDED");
-        pumpAssignmentRepository.save(assignment);
-
-        // NEW: Generate the Financial Document
-        ShiftHandover handover = new ShiftHandover();
-        handover.setPumpNumber(pumpNumber);
-        handover.setAttendantUsername(assignment.getAttendantUsername());
-        handover.setSupervisorUsername(supervisor);
-        handover.setShiftStartedAt(assignment.getShiftStartedAt());
-        handover.setShiftEndedAt(LocalDateTime.now());
-        handover.setExpectedCash(expectedCash);
-        handover.setDeclaredCash(declaredCash);
-        handover.setVariance(variance);
-        shiftHandoverRepository.save(handover);
-
-        String logMsg = String.format("User %s closed Pump %d shift for %s. Expected: Rs.%.2f, Declared: Rs.%.2f, Variance: Rs.%.2f",
-                supervisor, pumpNumber, assignment.getAttendantUsername(), expectedCash, declaredCash, variance);
-        auditLogService.logAction(variance == 0 ? "SHIFT_BALANCED" : "SHIFT_VARIANCE", logMsg);
-
-        return ResponseEntity.ok().body(Map.of(
-                "expectedCash", expectedCash,
-                "declaredCash", declaredCash,
-                "variance", variance,
-                "message", "Shift closed. Document dispatched to Finance."
-        ));
     }
 }

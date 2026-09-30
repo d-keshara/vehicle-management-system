@@ -11,6 +11,10 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/payments")
+// These endpoints write supplier debt records directly. They had no access
+// check at all, so any logged-in user (customers included) could create,
+// pay off or delete debts. Finance only.
+@org.springframework.security.access.prepost.PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
 @CrossOrigin(origins = "*") // Allows your frontend/Postman to connect without CORS blocks
 public class PaymentController {
 

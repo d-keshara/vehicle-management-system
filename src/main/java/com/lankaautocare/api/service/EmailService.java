@@ -14,6 +14,45 @@ public class EmailService {
     @Autowired
     private JavaMailSender mailSender;
 
+    // Plain-text email. Returns false instead of throwing when mail isn't
+    // configured or the server rejects it, so callers can fall back
+    // (e.g. show a temporary password on screen instead).
+    public boolean sendPlainEmail(String toEmail, String subject, String body) {
+        if (toEmail == null || toEmail.isBlank()) return false;
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, false);
+            helper.setFrom("autolankamailserver@gmail.com");
+            helper.setTo(toEmail);
+            helper.setSubject(subject);
+            helper.setText(body);
+            mailSender.send(message);
+            return true;
+        } catch (Exception e) {
+            System.err.println("Failed to send email to " + toEmail + ": " + e.getMessage());
+            return false;
+        }
+    }
+
+    // HTML email with a plain-text alternative. Returns false on any failure
+    // (mail not configured, rejected address...) instead of throwing.
+    public boolean sendHtmlEmail(String toEmail, String subject, String html, String plainText) {
+        if (toEmail == null || toEmail.isBlank()) return false;
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+            helper.setFrom("autolankamailserver@gmail.com", "Lanka Auto Care");
+            helper.setTo(toEmail);
+            helper.setSubject(subject);
+            helper.setText(plainText, html);
+            mailSender.send(message);
+            return true;
+        } catch (Exception e) {
+            System.err.println("Failed to send email to " + toEmail + ": " + e.getMessage());
+            return false;
+        }
+    }
+
     public void sendEmailWithAttachment(String toEmail, String subject, String body, byte[] pdfBytes, String attachmentName) {
         try {
             MimeMessage message = mailSender.createMimeMessage();

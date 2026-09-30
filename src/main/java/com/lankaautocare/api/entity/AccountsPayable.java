@@ -18,6 +18,13 @@ public class AccountsPayable {
     @Column(nullable = false)
     private String supplierName;
 
+    // The supplier company (Supplier.id). supplierName is kept as the
+    // display label / historical snapshot; ownership and financial
+    // reporting use this id. Null only for rows not yet backfilled
+    // (see SupplierBackfill) or bills from non-registered payees.
+    @Column(nullable = true)
+    private Long supplierId;
+
     @Column(nullable = false)
     private String supplyCategory; // e.g., "FUEL", "SPARE_PARTS"
 

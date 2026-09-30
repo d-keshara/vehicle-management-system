@@ -45,6 +45,11 @@ public class SecurityConfig {
                         // below, or that wildcard swallows it and exposes the full user directory
                         // to anyone, unauthenticated. Same class of bug as the pump-handovers issue.
                         .requestMatchers("/api/auth/all").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
+                        // Signed-in user's own profile / password, and admin-only account
+                        // management — all declared before the public /api/auth/** wildcard.
+                        .requestMatchers("/api/auth/me", "/api/auth/change-password").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/auth/*/role", "/api/auth/*/active").hasAnyAuthority("SUPER_ADMIN", "SYSTEM_ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/auth/*").hasAnyAuthority("SUPER_ADMIN", "SYSTEM_ADMIN")
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers("/error").permitAll()
 
@@ -67,8 +72,12 @@ public class SecurityConfig {
                         // below. Spring Security's authorizeHttpRequests matches top-to-bottom and stops at
                         // the first hit — without this, ACCOUNTS_FINANCE_OFFICER gets a 403 at this layer
                         // before the controller's own @PreAuthorize on /api/pumps/handovers is ever reached.
-                        .requestMatchers(HttpMethod.GET, "/api/pumps/handovers").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
-                        .requestMatchers(HttpMethod.PUT, "/api/pumps/handovers/*/approve").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
+                        // Supervisors need the handover list too, to see shifts waiting for a cash count.
+                        .requestMatchers(HttpMethod.GET, "/api/pumps/handovers").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "FUEL_STATION_SUPERVISOR", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
+                        .requestMatchers(HttpMethod.PUT, "/api/pumps/handovers/*/approve", "/api/pumps/handovers/*/reject").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
+                        // The sales ledger, tank levels and dip history are also read by Finance.
+                        .requestMatchers(HttpMethod.GET, "/api/tanks", "/api/tanks/dips", "/api/tanks/price-history").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER", "FUEL_ATTENDANT", "ACCOUNTS_FINANCE_OFFICER")
+                        .requestMatchers(HttpMethod.GET, "/api/fuel", "/api/fuel/summary").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER", "FUEL_ATTENDANT", "ACCOUNTS_FINANCE_OFFICER")
                         .requestMatchers(HttpMethod.GET, "/api/fuel", "/api/fuel/**", "/api/tanks", "/api/tanks/**", "/api/pumps", "/api/pumps/**").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER", "FUEL_ATTENDANT")
                         .requestMatchers(HttpMethod.POST, "/api/fuel/sell").hasAnyAuthority("FUEL_ATTENDANT", "FUEL_STATION_SUPERVISOR", "SUPER_ADMIN")
                         .requestMatchers("/api/fuel", "/api/fuel/**", "/api/tanks", "/api/tanks/**", "/api/pumps", "/api/pumps/**").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPER_ADMIN")
@@ -89,6 +98,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/pos/checkout").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
                         .requestMatchers("/api/pos", "/api/pos/**").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
 
+                        // 11. ANALYTICS
+                        .requestMatchers("/api/analytics/**").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "EXECUTIVE_OWNER")
+
                         // 8. RMA & RETURNS
                         .requestMatchers(HttpMethod.GET, "/api/rma", "/api/rma/**").hasAnyAuthority("SUPPLIER", "INVENTORY_MANAGER", "ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
                         .requestMatchers(HttpMethod.POST, "/api/rma/add").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
@@ -97,10 +109,30 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, "/api/rma/*/receive-replacement").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
 
                         // 9. SUPPLY CHAIN & PROCUREMENT
-                        .requestMatchers(HttpMethod.GET, "/api/supply", "/api/supply/**").hasAnyAuthority("SUPPLIER", "INVENTORY_MANAGER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
+                        // FUEL_STATION_SUPERVISOR added: /api/supply/suppliers is a shared
+                        // endpoint — both parts and fuel procurement need the same supplier
+                        // directory, since suppliers aren't scoped to a category yet.
+                        .requestMatchers(HttpMethod.GET, "/api/supply", "/api/supply/**").hasAnyAuthority("SUPPLIER", "INVENTORY_MANAGER", "ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
                         .requestMatchers(HttpMethod.POST, "/api/supply/order").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/supply/*/dispatch").hasAnyAuthority("SUPPLIER", "SUPER_ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/supply/*/receive").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
+
+                        // 9b. FUEL SUPPLY CHAIN — same lifecycle as spare parts above,
+                        // scoped to the fuel-station roles instead of inventory.
+                        .requestMatchers(HttpMethod.GET, "/api/fuel-deliveries", "/api/fuel-deliveries/**").hasAnyAuthority("SUPPLIER", "FUEL_STATION_SUPERVISOR", "ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
+                        .requestMatchers(HttpMethod.POST, "/api/fuel-deliveries/order").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPER_ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/fuel-deliveries/*/dispatch").hasAnyAuthority("SUPPLIER", "SUPER_ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/fuel-deliveries/*/receive").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPER_ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/fuel-deliveries/*/cancel").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPPLIER", "SUPER_ADMIN")
+
+                        // 9c. SUPPLIER MASTER — Finance owns supplier records; ordering roles
+                        // only read the slim /options list; a supplier reads only its own company.
+                        .requestMatchers(HttpMethod.GET, "/api/suppliers/me", "/api/suppliers/me/**").hasAuthority("SUPPLIER")
+                        .requestMatchers(HttpMethod.GET, "/api/suppliers/options").hasAnyAuthority("INVENTORY_MANAGER", "FUEL_STATION_SUPERVISOR", "ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
+                        // Onboarding managers (fuel supervisor / inventory manager) work here too;
+                        // per-category rules are enforced in SupplierService.
+                        .requestMatchers("/api/suppliers", "/api/suppliers/**").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER", "FUEL_STATION_SUPERVISOR", "INVENTORY_MANAGER")
+                        .requestMatchers("/api/payments", "/api/payments/**").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
 
                         // 10. CUSTOMER PROFILES
                         .requestMatchers(HttpMethod.GET, "/api/customers/my-profile").hasAuthority("CUSTOMER")

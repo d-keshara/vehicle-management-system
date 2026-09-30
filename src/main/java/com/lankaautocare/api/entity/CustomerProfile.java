@@ -16,6 +16,7 @@ public class CustomerProfile {
     @Column(nullable = false)
     private String name;
 
+
     // NEW: Unique email for the customer
     @Column(nullable = false, unique = true)
     private String email;

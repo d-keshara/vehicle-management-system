@@ -5,6 +5,7 @@ import com.lankaautocare.api.entity.DebtLedger;
 import com.lankaautocare.api.entity.PaymentRecord;
 import com.lankaautocare.api.repository.AccountsPayableRepository;
 import com.lankaautocare.api.repository.DebtLedgerRepository;
+import com.lankaautocare.api.service.SupplierService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -29,11 +30,32 @@ public class AccountsPayableController {
     @Autowired
     private DebtLedgerRepository debtLedgerRepository;
 
+    @Autowired
+    private SupplierService supplierService;
+
     @PostMapping("/add")
     @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
-    public ResponseEntity< AccountsPayable > addInvoice(@RequestBody AccountsPayable invoice) {
-        if (invoice.getStatus() == null) {
-            invoice.setStatus("UNPAID");
+    public ResponseEntity<?> addInvoice(@RequestBody AccountsPayable invoice) {
+        // A new bill starts unpaid: payments are only ever recorded through
+        // /pay, which keeps the payment history (who paid what, when).
+        invoice.setInvoiceId(null);
+        invoice.setAmountPaid(0.0);
+        invoice.setPaymentHistory(new java.util.ArrayList<>());
+        invoice.setStatus("UNPAID");
+
+        // Link the bill to the supplier master: by id if the client sent one,
+        // otherwise by an exact company-name match. Bills from payees that
+        // aren't registered suppliers (utilities etc.) stay unlinked.
+        try {
+            if (invoice.getSupplierId() != null) {
+                var supplier = supplierService.require(invoice.getSupplierId());
+                invoice.setSupplierName(supplier.getCompanyName());
+                if (invoice.getDueDate() == null) invoice.setDueDate(supplierService.dueDateFor(supplier));
+            } else {
+                supplierService.findByName(invoice.getSupplierName()).ifPresent(s -> invoice.setSupplierId(s.getId()));
+            }
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
         }
         AccountsPayable savedInvoice = accountsPayableRepository.save(invoice);
         syncDebtLedgerOnNewInvoice(savedInvoice);

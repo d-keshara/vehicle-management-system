@@ -29,6 +29,13 @@ public class RmaRequest {
     @Column(nullable = false)
     private String supplierName;
 
+    // The supplier company (Supplier.id). supplierName is kept as the
+    // display label / historical snapshot; ownership and financial
+    // reporting use this id. Null only for rows not yet backfilled
+    // (see SupplierBackfill) or bills from non-registered payees.
+    @Column(nullable = true)
+    private Long supplierId;
+
     // NEW: Financial tracking
     @Column(nullable = false)
     private Double totalValue;

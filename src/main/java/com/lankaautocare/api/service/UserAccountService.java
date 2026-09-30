@@ -36,9 +36,18 @@ public class UserAccountService {
                 .orElseThrow(() -> new SecurityException("Requester not found in database."));
 
         String requesterRole = requester.getRole();
+        requireAdmin(requesterRole);
 
         UserAccount targetUser = userAccountRepository.findById(targetUserId)
                 .orElseThrow(() -> new RuntimeException("Target user not found."));
+
+        // RULE 0: Supplier logins belong to a supplier company and are created
+        // (with a temporary password) from the Suppliers screen. Turning a
+        // staff/customer account into a supplier here — or a supplier's
+        // external login into staff — would bypass that.
+        if ("SUPPLIER".equals(newRole) || "SUPPLIER".equals(targetUser.getRole())) {
+            throw new SecurityException("Supplier logins are created and managed from the Suppliers screen, not by changing roles.");
+        }
 
         // RULE 1: Self-Action Safeguard
         if (targetUser.getUsername().equalsIgnoreCase(requesterUsername)) {
@@ -63,6 +72,11 @@ public class UserAccountService {
         }
 
         targetUser.setRole(newRole);
+        // A login that stops being a SUPPLIER must lose access to its
+        // supplier company's orders and statement.
+        if (!"SUPPLIER".equals(newRole)) {
+            targetUser.setSupplierId(null);
+        }
         return userAccountRepository.save(targetUser);
     }
 
@@ -71,6 +85,7 @@ public class UserAccountService {
                 .orElseThrow(() -> new SecurityException("Requester not found in database."));
 
         String requesterRole = requester.getRole();
+        requireAdmin(requesterRole);
 
         UserAccount targetUser = userAccountRepository.findById(targetUserId)
                 .orElseThrow(() -> new RuntimeException("Target user not found."));
@@ -88,5 +103,31 @@ public class UserAccountService {
         }
 
         userAccountRepository.delete(targetUser);
+    }
+
+    public UserAccount setActive(Long targetUserId, boolean active, String requesterUsername) {
+        UserAccount requester = userAccountRepository.findByUsername(requesterUsername)
+                .orElseThrow(() -> new SecurityException("Requester not found in database."));
+        requireAdmin(requester.getRole());
+
+        UserAccount target = userAccountRepository.findById(targetUserId)
+                .orElseThrow(() -> new RuntimeException("Target user not found."));
+        if (target.getUsername().equalsIgnoreCase(requesterUsername))
+            throw new SecurityException("You cannot deactivate your own account.");
+        if (target.getRole().equals("SUPER_ADMIN") || target.getRole().equals("EXECUTIVE_OWNER"))
+            throw new SecurityException("Top-level accounts cannot be deactivated.");
+        if (requester.getRole().equals("SYSTEM_ADMIN") && target.getRole().equals("SYSTEM_ADMIN"))
+            throw new SecurityException("Only a Super Admin can deactivate an Admin account.");
+
+        target.setActive(active);
+        return userAccountRepository.save(target);
+    }
+
+    // These endpoints used to check only *which* admin was acting — never
+    // that the requester was an admin at all, so any signed-in user
+    // (a customer included) could change roles or delete accounts.
+    private static void requireAdmin(String role) {
+        if (!"SUPER_ADMIN".equals(role) && !"SYSTEM_ADMIN".equals(role))
+            throw new SecurityException("Action Blocked: Only administrators can manage user accounts.");
     }
 }

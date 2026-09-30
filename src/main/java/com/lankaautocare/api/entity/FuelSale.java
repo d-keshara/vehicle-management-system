@@ -2,6 +2,8 @@ package com.lankaautocare.api.entity;
 
 import jakarta.persistence.*;
 import lombok.Data;
+
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
@@ -22,13 +24,60 @@ public class FuelSale {
     @Column(nullable = false)
     private Double litersPumped;
 
-    @Column(nullable = false)
-    private Double totalCost;
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal totalCost;
+
+    // Pump price at the moment of sale. The tank's price changes over time,
+    // so without this a past sale's total can't be explained or audited.
+    // Null only on sales recorded before this column existed.
+    @Column(nullable = true, precision = 12, scale = 2)
+    private BigDecimal unitPrice;
+
+    // CASH, CARD or QR. Only CASH belongs in the attendant's drawer, so only
+    // CASH counts toward a shift's expected cash. Null (legacy) = CASH.
+    @Column(nullable = true)
+    private String paymentMethod = "CASH";
 
     @Column(nullable = true)
     private LocalDateTime saleDate;
 
     // NEW: Strict Enterprise Accountability
+    // The attendant whose shift (and cash drawer) this sale belongs to.
     @Column(nullable = true)
     private String attendantName;
+
+    // Who actually keyed the sale in — the attendant themselves, or a
+    // supervisor covering for them. Differs from attendantName only in the
+    // second case.
+    @Column(nullable = true)
+    private String recordedBy;
+
+    // The PumpAssignment (shift) this sale was taken under. Reconciliation
+    // sums sales by this id rather than guessing from attendant + time.
+    // Null only on sales recorded before this column existed.
+    @Column(nullable = true)
+    private Long shiftId;
+
+    // COMPLETED or VOIDED. Voids are never deleted — the row stays for the
+    // audit trail and simply stops counting toward stock, cash and revenue.
+    // Nullable so existing rows survive ddl-auto=update; null means COMPLETED.
+    @Column(nullable = true)
+    private String status = "COMPLETED";
+
+    @Column(nullable = true)
+    private String voidReason;
+
+    @Column(nullable = true)
+    private String voidedBy;
+
+    @Column(nullable = true)
+    private LocalDateTime voidedAt;
+
+    public boolean isVoided() {
+        return "VOIDED".equals(status);
+    }
+
+    public boolean isCash() {
+        return paymentMethod == null || "CASH".equals(paymentMethod);
+    }
 }

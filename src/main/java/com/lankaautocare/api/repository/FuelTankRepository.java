@@ -19,4 +19,8 @@ public interface FuelTankRepository extends JpaRepository<FuelTank, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT f FROM FuelTank f WHERE f.fuelType = :fuelType")
     Optional<FuelTank> findByFuelTypeForUpdate(@Param("fuelType") String fuelType);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT f FROM FuelTank f WHERE f.tankId = :tankId")
+    Optional<FuelTank> findByIdForUpdate(@Param("tankId") Long tankId);
 }

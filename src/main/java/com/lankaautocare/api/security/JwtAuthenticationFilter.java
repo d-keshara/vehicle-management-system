@@ -1,5 +1,7 @@
 package com.lankaautocare.api.security;
 
+import com.lankaautocare.api.entity.UserAccount;
+import com.lankaautocare.api.repository.UserAccountRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,12 +16,20 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.util.Collections;
+import java.util.Optional;
+import java.util.Set;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
+    // The only endpoints a user who must change their password can call.
+    private static final Set<String> PASSWORD_CHANGE_ALLOWED = Set.of("/api/auth/change-password", "/api/auth/me");
+
     @Autowired
     private JwtUtil jwtUtil;
+
+    @Autowired
+    private UserAccountRepository userAccountRepository;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
@@ -32,12 +42,27 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
             if (jwtUtil.validateToken(token)) {
                 String username = jwtUtil.extractUsername(token);
-                // Extract the exact architectural role we injected earlier
-                String role = jwtUtil.extractRole(token);
 
                 if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-                    // Load the role as a Spring Security Authority
-                    SimpleGrantedAuthority authority = new SimpleGrantedAuthority(role);
+                    // The account is re-read on every request instead of
+                    // trusting the token alone, so a deactivation or role
+                    // change takes effect immediately rather than when the
+                    // 24-hour token expires.
+                    Optional<UserAccount> account = userAccountRepository.findByUsername(username);
+                    if (account.isEmpty() || !account.get().isAccountEnabled()) {
+                        reject(response, HttpServletResponse.SC_UNAUTHORIZED, "ACCOUNT_DISABLED");
+                        return;
+                    }
+                    UserAccount user = account.get();
+
+                    if (user.isPasswordChangeRequired() && !PASSWORD_CHANGE_ALLOWED.contains(request.getRequestURI())
+                            && !"OPTIONS".equalsIgnoreCase(request.getMethod())) {
+                        reject(response, HttpServletResponse.SC_FORBIDDEN, "PASSWORD_CHANGE_REQUIRED");
+                        return;
+                    }
+
+                    // Role from the database, not the token.
+                    SimpleGrantedAuthority authority = new SimpleGrantedAuthority(user.getRole());
                     UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
                             username, null, Collections.singletonList(authority));
 
@@ -50,5 +75,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    private static void reject(HttpServletResponse response, int status, String code) throws IOException {
+        response.setStatus(status);
+        response.setContentType("text/plain");
+        response.getWriter().write(code);
     }
 }

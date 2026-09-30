@@ -14,4 +14,8 @@ public interface AccountsPayableRepository extends JpaRepository<AccountsPayable
 
     // Custom query to find invoices by a specific supplier
     List<AccountsPayable> findBySupplierName(String supplierName);
+
+    List<AccountsPayable> findBySupplierId(Long supplierId);
+
+    List<AccountsPayable> findBySupplierIdIsNull();
 }
