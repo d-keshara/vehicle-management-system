@@ -28,16 +28,21 @@ public class ServiceBookingService {
     @Autowired
     private PricingRuleRepository pricingRuleRepository;
 
+    @Autowired
+    private LoyaltyService loyaltyService;
+
     public ServiceBooking createBooking(ServiceBooking booking) {
         org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
         String currentPrincipalName = (auth != null && auth.getName() != null) ? auth.getName() : "Unknown";
 
         boolean isCustomer = auth != null && auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("CUSTOMER"));
 
+        // Must be set before saving: it was set afterwards and never persisted, so
+        // "my bookings" and CRM service history always came back empty.
+        booking.setCustomerUsername(isCustomer ? currentPrincipalName : booking.getCustomerUsername());
         ServiceBooking saved = serviceBookingRepository.save(booking);
 
         if (isCustomer) {
-            booking.setCustomerUsername(currentPrincipalName);
             auditLogService.logAction("ONLINE_BOOKING", "Customer " + currentPrincipalName + " scheduled a new service appointment via web portal for vehicle: " + saved.getVehicleRegNo());
         } else {
             auditLogService.logAction("JOB_CREATED", "Staff " + currentPrincipalName + " manually created a walk-in job card for vehicle: " + saved.getVehicleRegNo());
@@ -153,6 +158,8 @@ public class ServiceBookingService {
         auditLogService.logAction("PAYMENT_COLLECTED",
                 "Invoice settled for Job #" + bookingId + " (" + booking.getVehicleRegNo() + "). " +
                         "Amount Collected: Rs." + booking.getNetTotal() + " by " + currentUsername);
+
+        loyaltyService.awardServicePoints(savedBooking);
 
         return savedBooking;
     }

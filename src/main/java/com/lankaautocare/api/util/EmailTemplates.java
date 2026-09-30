@@ -100,6 +100,60 @@ public final class EmailTemplates {
         return new Email(subject, wrap(subject, body), text);
     }
 
+    // --- CRM: support ticket status update to the customer --------------------
+    // headline/message are fixed wording from the caller; note is staff input.
+    public static Email ticketUpdate(String customerName, String ticketRef, String headline, String message,
+                                     String status, String department, String note) {
+        String subject = "[" + ticketRef + "] " + headline;
+        String body = p("Dear " + esc(customerName) + ",")
+                + p(esc(message))
+                + detailsTable(new String[][]{
+                        {"Ticket", "<strong>" + esc(ticketRef) + "</strong>"},
+                        {"Status", esc(status)},
+                        {"Handled by", esc(department)}})
+                + (note != null && !note.isBlank()
+                        ? p("<strong>Note from our team:</strong><br>" + esc(note).replace("\n", "<br>")) : "")
+                + small("You can follow this ticket at any time from the Support page of your " + BRAND + " account. "
+                        + "Please quote " + esc(ticketRef) + " if you contact us about it.");
+
+        String text = "Dear " + customerName + ",\n\n"
+                + message + "\n\n"
+                + "Ticket:     " + ticketRef + "\n"
+                + "Status:     " + status + "\n"
+                + "Handled by: " + department + "\n"
+                + (note != null && !note.isBlank() ? "\nNote from our team:\n" + note + "\n" : "")
+                + "\nYou can follow this ticket from the Support page of your account.\n\n"
+                + BRAND;
+        return new Email(subject, wrap(subject, body), text);
+    }
+
+    // --- CRM: SLA breach alert to the Customer Relations desk -------------------
+    public static Email ticketEscalated(String ticketRef, String customerName, String category, String priority,
+                                        int level, String assignedTo, String reportedAt, String description) {
+        String subject = "Escalation L" + level + ": " + ticketRef + " is past its " + priority + " SLA";
+        String body = p("A support ticket has not been resolved within its service-level target and has been escalated.")
+                + detailsTable(new String[][]{
+                        {"Ticket", "<strong>" + esc(ticketRef) + "</strong>"},
+                        {"Customer", esc(customerName)},
+                        {"Department", esc(category)},
+                        {"Priority (after escalation)", "<strong>" + esc(priority) + "</strong>"},
+                        {"Escalation level", String.valueOf(level)},
+                        {"Assigned to", esc(assignedTo == null ? "Unassigned" : assignedTo)},
+                        {"Reported", esc(reportedAt)}})
+                + p("<strong>Issue:</strong><br>" + esc(description))
+                + small("Open the CRM Ticketing Desk to take action.");
+
+        String text = "Ticket " + ticketRef + " has breached its SLA and was escalated to level " + level + ".\n\n"
+                + "Customer:    " + customerName + "\n"
+                + "Department:  " + category + "\n"
+                + "Priority:    " + priority + "\n"
+                + "Assigned to: " + (assignedTo == null ? "Unassigned" : assignedTo) + "\n"
+                + "Reported:    " + reportedAt + "\n\n"
+                + "Issue: " + description + "\n\n"
+                + BRAND;
+        return new Email(subject, wrap(subject, body), text);
+    }
+
     // --- building blocks ----------------------------------------------------
     private static String wrap(String title, String content) {
         return "<!DOCTYPE html><html><head><meta charset=\"UTF-8\"><title>" + esc(title) + "</title></head>"

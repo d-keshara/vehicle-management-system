@@ -75,6 +75,7 @@ public class ServiceBookingController {
     }
 
     @GetMapping("/active-jobs")
+    @PreAuthorize("hasAnyAuthority('TECHNICIAN', 'SERVICE_CENTER_MANAGER', 'SUPER_ADMIN')")
     public ResponseEntity<List<ServiceBooking>> getActiveJobs() {
         return ResponseEntity.ok(serviceBookingService.getActiveWorkshopJobs());
     }

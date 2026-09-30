@@ -10,4 +10,8 @@ public interface ServiceBookingRepository extends JpaRepository<ServiceBooking, 
 
     // Custom query to pull active jobs for the live dashboard
     List<ServiceBooking> findByStatusIn(List<String> statuses);
+
+    // CRM service history: bookings made from the customer's web account, plus
+    // walk-in job cards opened by staff for the customer's vehicle.
+    List<ServiceBooking> findByCustomerUsernameOrVehicleRegNoIgnoreCaseOrderByPreferredDateDesc(String customerUsername, String vehicleRegNo);
 }

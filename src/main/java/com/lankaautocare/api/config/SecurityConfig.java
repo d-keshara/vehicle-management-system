@@ -83,12 +83,35 @@ public class SecurityConfig {
                         .requestMatchers("/api/fuel", "/api/fuel/**", "/api/tanks", "/api/tanks/**", "/api/pumps", "/api/pumps/**").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPER_ADMIN")
 
                         // 5. CRM & COMPLAINTS
+                        // Customers may only submit tickets (and only against their own profile —
+                        // enforced in ComplaintController). Reading, assigning, resolving and
+                        // deleting tickets is a staff-only concern.
+                        .requestMatchers(HttpMethod.POST, "/api/complaints/submit/*").hasAnyAuthority(
+                                "CUSTOMER", "CUSTOMER_RELATIONS_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN",
+                                "ACCOUNTS_FINANCE_OFFICER", "SERVICE_CENTER_MANAGER", "FUEL_STATION_SUPERVISOR")
+                        // A customer's own ticket list and timelines (ownership checked in ComplaintService).
+                        .requestMatchers(HttpMethod.GET, "/api/complaints/my").hasAuthority("CUSTOMER")
+                        .requestMatchers(HttpMethod.GET, "/api/complaints/*/events").hasAnyAuthority(
+                                "CUSTOMER", "CUSTOMER_RELATIONS_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER",
+                                "ACCOUNTS_FINANCE_OFFICER", "SERVICE_CENTER_MANAGER", "FUEL_STATION_SUPERVISOR")
                         .requestMatchers(HttpMethod.GET, "/api/complaints", "/api/complaints/**").hasAnyAuthority(
-                                "CUSTOMER_RELATIONS_OFFICER", "SUPER_ADMIN", "CUSTOMER", "SYSTEM_ADMIN", "EXECUTIVE_OWNER",
+                                "CUSTOMER_RELATIONS_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER",
                                 "ACCOUNTS_FINANCE_OFFICER", "SERVICE_CENTER_MANAGER", "FUEL_STATION_SUPERVISOR")
                         .requestMatchers("/api/complaints", "/api/complaints/**").hasAnyAuthority(
-                                "CUSTOMER_RELATIONS_OFFICER", "SUPER_ADMIN", "CUSTOMER",
+                                "CUSTOMER_RELATIONS_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN",
                                 "ACCOUNTS_FINANCE_OFFICER", "SERVICE_CENTER_MANAGER", "FUEL_STATION_SUPERVISOR")
+
+                        // 5b. STAFF ROSTER — never customers or suppliers. Per-role and
+                        // own-shift rules are enforced in StaffShiftController.
+                        .requestMatchers("/api/roster", "/api/roster/**").hasAnyAuthority(
+                                "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER", "SERVICE_CENTER_MANAGER",
+                                "TECHNICIAN", "FUEL_ATTENDANT", "FUEL_STATION_SUPERVISOR",
+                                "ACCOUNTS_FINANCE_OFFICER", "INVENTORY_MANAGER", "CUSTOMER_RELATIONS_OFFICER")
+
+                        // 5c. AUDIT LOG — previously fell through to anyRequest().authenticated(),
+                        // which let any signed-in user read or purge it.
+                        .requestMatchers(HttpMethod.DELETE, "/api/audit/purge").hasAnyAuthority("SUPER_ADMIN", "SYSTEM_ADMIN")
+                        .requestMatchers("/api/audit", "/api/audit/**").hasAnyAuthority("SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
 
                         // 6. USER MANAGEMENT
                         .requestMatchers("/api/users", "/api/users/**").hasAnyAuthority("SYSTEM_ADMIN", "SUPER_ADMIN", "EXECUTIVE_OWNER")
@@ -135,8 +158,17 @@ public class SecurityConfig {
                         .requestMatchers("/api/payments", "/api/payments/**").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
 
                         // 10. CUSTOMER PROFILES
-                        .requestMatchers(HttpMethod.GET, "/api/customers/my-profile").hasAuthority("CUSTOMER")
-                        .requestMatchers("/api/customers", "/api/customers/**").hasAnyAuthority("CUSTOMER_RELATIONS_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
+                        // 10b. LOYALTY & MEMBERSHIP — CRM staff manage, owner reads, a customer sees own ledger.
+                        .requestMatchers(HttpMethod.GET, "/api/loyalty/my-transactions").hasAuthority("CUSTOMER")
+                        .requestMatchers(HttpMethod.GET, "/api/loyalty/settings").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/loyalty/settings").hasAnyAuthority("CUSTOMER_RELATIONS_OFFICER", "SUPER_ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/loyalty/**").hasAnyAuthority("CUSTOMER_RELATIONS_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
+                        .requestMatchers("/api/loyalty/**").hasAnyAuthority("CUSTOMER_RELATIONS_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN")
+
+                        // Customers read, create and update only their own profile.
+                        .requestMatchers("/api/customers/my-profile").hasAuthority("CUSTOMER")
+                        .requestMatchers(HttpMethod.GET, "/api/customers", "/api/customers/**").hasAnyAuthority("CUSTOMER_RELATIONS_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
+                        .requestMatchers("/api/customers", "/api/customers/**").hasAnyAuthority("CUSTOMER_RELATIONS_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN")
 
                         .anyRequest().authenticated()
                 )
