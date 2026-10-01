@@ -93,11 +93,11 @@ public class ReportService {
         // Money in: customer payments by method (loyalty points are not money), plus fuel sales.
         Map<String, BigDecimal> byMethod = new TreeMap<>();
         for (InvoicePayment p : paymentsIn(from, to)) {
-            if (!InvoicePayment.LOYALTY_POINTS.equals(p.getMethod())) byMethod.merge(p.getMethod(), p.getAmount(), BigDecimal::add);
+            if (!InvoicePayment.LOYALTY_POINTS.equals(p.getMethod())) byMethod.merge(p.getMethodName(), p.getAmount(), BigDecimal::add);
         }
         BigDecimal income = Money.ZERO;
         for (Map.Entry<String, BigDecimal> e : byMethod.entrySet()) {
-            rows.add(new Object[]{"Money in", "Workshop & counter — " + label(e.getKey()), e.getValue()});
+            rows.add(new Object[]{"Money in", "Workshop & counter — " + e.getKey(), e.getValue()});
             income = income.add(e.getValue());
         }
         BigDecimal fuel = fuelSaleRepository.findBySaleDateBetween(from.atStartOfDay(), to.plusDays(1).atStartOfDay()).stream()
@@ -144,7 +144,7 @@ public class ReportService {
         for (InvoicePayment p : payments) {
             CustomerInvoice inv = p.getInvoice();
             rows.add(new Object[]{p.getReceiptNumber(), p.getPaidAt().format(WHEN), inv.getInvoiceNumber(), nz(inv.getCustomerName()),
-                    label(p.getMethod()), p.getReceivedBy(), p.getAmount()});
+                    p.getMethodName(), p.getReceivedBy(), p.getAmount()});
             if (InvoicePayment.LOYALTY_POINTS.equals(p.getMethod())) {
                 points = points.add(p.getAmount());
             } else {

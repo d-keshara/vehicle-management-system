@@ -94,9 +94,11 @@ class DocumentSamplesTest {
         cash.setAmountTendered(new BigDecimal("15000.00"));
         cash.setChangeGiven(new BigDecimal("3000.00"));
         InvoicePayment online = payment(paid, "RCT-2026-00104", InvoicePayment.ONLINE, "24000.00", LocalDateTime.of(2026, 10, 1, 10, 12));
-        online.setCardBrand("VISA");
-        online.setCardLast4("4242");
+        online.setOnlineChannel(SimulatedGateway.BANK);
+        online.setProvider("City Commercial Bank");
+        online.setAccountMask("5678");
         online.setReference("SIM-8F3A21C9D0");
+        paid.setPaidVia("Loyalty points, Cash, Online banking");
         byte[] receipt = service.render(paid, List.of(points, cash, online));
         assertPdf(receipt);
         save("receipt.pdf", receipt);

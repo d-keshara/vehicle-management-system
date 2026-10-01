@@ -2,7 +2,6 @@ package com.lankaautocare.api.controller;
 
 import com.lankaautocare.api.config.ApiExceptionHandler;
 import com.lankaautocare.api.service.InvoiceService;
-import com.lankaautocare.api.service.InvoiceService.OnlinePaymentRequest;
 import com.lankaautocare.api.service.InvoiceService.PaymentRequest;
 import com.lankaautocare.api.service.ReceivablesService;
 import com.lankaautocare.api.service.ReceivablesService.PlanRequest;
@@ -98,12 +97,6 @@ public class InvoiceController {
     @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
     public ResponseEntity<?> recordPayment(@PathVariable Long id, @RequestBody PaymentRequest request) {
         return run(() -> invoiceService.recordPayment(id, request));
-    }
-
-    @PostMapping("/{id}/pay-online")
-    @PreAuthorize("hasAuthority('CUSTOMER')")
-    public ResponseEntity<?> payOnline(@PathVariable Long id, @RequestBody OnlinePaymentRequest request) {
-        return run(() -> invoiceService.payOnline(id, request));
     }
 
     @GetMapping("/{id}/receipt")

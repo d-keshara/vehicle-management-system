@@ -23,6 +23,12 @@ public class ServiceBooking {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long bookingID;
 
+    // Optimistic locking: two people acting on the same job at once (e.g. a double
+    // "Complete") can't both succeed and deduct the parts twice.
+    @Version
+    @Column(nullable = false, columnDefinition = "BIGINT NOT NULL DEFAULT 0")
+    private long version;
+
     private String customerUsername;
 
     @Column(nullable = false)
@@ -51,6 +57,11 @@ public class ServiceBooking {
     // Login of the technician assigned to the job.
     private String assignedTechnicianUsername;
     private String assignedServiceBay;
+
+    // The manager who allocated the technician and bay, and when. A job can only be
+    // started or completed once this is set — the allocation is the manager's decision.
+    private String assignedBy;
+    private LocalDateTime assignedAt;
     private String technicianName;
 
     @Column(columnDefinition = "TEXT")
@@ -72,6 +83,10 @@ public class ServiceBooking {
 
     private LocalDateTime startedAt;
     private LocalDateTime completedAt;
+
+    // Vehicle released to the customer: only after the bill is fully paid.
+    private LocalDateTime handedOverAt;
+    private String handedOverBy;
 
     // --- REAL-WORLD STRICT FINANCIAL LINKAGE ---
     private Double totalPartsCost = 0.0;

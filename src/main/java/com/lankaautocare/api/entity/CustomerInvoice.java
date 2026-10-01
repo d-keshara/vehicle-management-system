@@ -79,6 +79,11 @@ public class CustomerInvoice {
 
     private LocalDateTime paidAt;
 
+    // The methods used on this bill so far, e.g. "Loyalty points, Online card"
+    // (kept on the invoice so lists can show it without loading every payment).
+    @Column(length = 120)
+    private String paidVia;
+
     @PrePersist
     protected void onCreate() {
         issuedAt = LocalDateTime.now();

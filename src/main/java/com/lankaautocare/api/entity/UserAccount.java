@@ -52,6 +52,25 @@ public class UserAccount {
     @Column(nullable = true)
     private java.time.LocalDateTime passwordChangedAt;
 
+    // Contact details shown on the profile page; the user maintains them.
+    @Column(nullable = true, length = 20)
+    private String phone;
+
+    @Column(nullable = true, length = 200)
+    private String addressLine;
+
+    @Column(nullable = true, length = 80)
+    private String city;
+
+    // When the account was created (null for accounts older than this column).
+    @Column(nullable = true, updatable = false)
+    private java.time.LocalDateTime createdAt;
+
+    @PrePersist
+    protected void onCreate() {
+        if (createdAt == null) createdAt = java.time.LocalDateTime.now();
+    }
+
     @com.fasterxml.jackson.annotation.JsonIgnore
     public boolean isAccountEnabled() {
         return active == null || active;

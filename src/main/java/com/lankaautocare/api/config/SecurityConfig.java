@@ -48,6 +48,9 @@ public class SecurityConfig {
                         // Signed-in user's own profile / password, and admin-only account
                         // management — all declared before the public /api/auth/** wildcard.
                         .requestMatchers("/api/auth/me", "/api/auth/change-password").authenticated()
+                        // Profile pages: your own, or anyone's for administrators and the owner.
+                        .requestMatchers("/api/profile/me").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/profile/*").hasAnyAuthority("SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
                         .requestMatchers(HttpMethod.PUT, "/api/auth/*/role", "/api/auth/*/active").hasAnyAuthority("SUPER_ADMIN", "SYSTEM_ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/auth/*").hasAnyAuthority("SUPER_ADMIN", "SYSTEM_ADMIN")
                         .requestMatchers("/api/auth/**").permitAll()
@@ -132,6 +135,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/pos", "/api/pos/**").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
 
                         // 11. ANALYTICS
+                        .requestMatchers(HttpMethod.GET, "/api/analytics/executive-summary").hasAnyAuthority("EXECUTIVE_OWNER", "SUPER_ADMIN", "SYSTEM_ADMIN")
                         .requestMatchers("/api/analytics/**").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "EXECUTIVE_OWNER")
 
                         // 8. RMA & RETURNS
@@ -169,7 +173,9 @@ public class SecurityConfig {
                         // 9d. CUSTOMER BILLING — a customer sees/pays only their own bills
                         // (ownership checked in InvoiceService); finance collects payments.
                         .requestMatchers(HttpMethod.GET, "/api/invoices/my").hasAuthority("CUSTOMER")
-                        .requestMatchers(HttpMethod.POST, "/api/invoices/*/pay-online").hasAuthority("CUSTOMER")
+                        .requestMatchers(HttpMethod.POST, "/api/invoices/*/checkout").hasAuthority("CUSTOMER")
+                        // Payment gateway sessions: only the customer who opened the checkout (checked in PaymentGatewayService).
+                        .requestMatchers("/api/gateway/**").hasAuthority("CUSTOMER")
                         .requestMatchers(HttpMethod.POST, "/api/invoices/*/payments").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/invoices", "/api/invoices/**").hasAnyAuthority(
                                 "CUSTOMER", "ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER",

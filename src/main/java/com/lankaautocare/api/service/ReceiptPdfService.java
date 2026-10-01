@@ -10,7 +10,6 @@ import org.springframework.stereotype.Service;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 import static com.lankaautocare.api.util.PdfTheme.*;
 
@@ -20,13 +19,6 @@ import static com.lankaautocare.api.util.PdfTheme.*;
 public class ReceiptPdfService {
 
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a");
-
-    private static final Map<String, String> METHOD = Map.of(
-            InvoicePayment.CASH, "Cash",
-            InvoicePayment.CARD, "Card",
-            InvoicePayment.BANK_TRANSFER, "Bank transfer",
-            InvoicePayment.ONLINE, "Online card",
-            InvoicePayment.LOYALTY_POINTS, "Loyalty points");
 
     public byte[] render(CustomerInvoice inv, List<InvoicePayment> payments) {
         boolean paid = CustomerInvoice.PAID.equals(inv.getStatus());
@@ -39,7 +31,8 @@ public class ReceiptPdfService {
                     new Block("Details",
                             inv.getDescription(),
                             "Issued: " + inv.getIssuedAt().format(WHEN),
-                            inv.getPaidAt() == null ? null : "Paid in full: " + inv.getPaidAt().format(WHEN))));
+                            inv.getPaidAt() == null ? null : "Paid in full: " + inv.getPaidAt().format(WHEN),
+                            inv.getPaidVia() == null ? null : "Paid via: " + inv.getPaidVia())));
 
             // Line items (the itemised summary recorded at completion / checkout).
             List<String> lines = itemLines(inv.getLineSummary());
@@ -61,20 +54,33 @@ public class ReceiptPdfService {
             if (payments.isEmpty()) {
                 doc.add(note("No payments recorded yet."));
             } else {
-                int[] aligns = {LEFT, LEFT, LEFT, RIGHT};
-                PdfPTable table = table(new float[]{2.1f, 2.5f, 3.6f, 1.9f}, new String[]{"Receipt", "Date", "Method", "Amount"}, aligns);
+                int[] aligns = {LEFT, LEFT, LEFT, LEFT, RIGHT};
+                PdfPTable table = table(new float[]{1.9f, 2.2f, 3.2f, 1.8f, 1.8f}, new String[]{"Receipt", "Date", "Method", "Received by", "Amount"}, aligns);
                 for (int i = 0; i < payments.size(); i++) {
                     InvoicePayment p = payments.get(i);
-                    row(table, i, aligns, p.getReceiptNumber(), p.getPaidAt().format(WHEN), methodText(p), money(p.getAmount()));
+                    row(table, i, aligns, p.getReceiptNumber(), p.getPaidAt().format(WHEN), methodText(p),
+                            InvoicePayment.ONLINE.equals(p.getMethod()) ? "Online" : p.getReceivedBy(), money(p.getAmount()));
                 }
-                totalRow(table, aligns, "Total paid", "", "", money(inv.getAmountPaid()));
+                totalRow(table, aligns, "Total paid", "", "", "", money(inv.getAmountPaid()));
                 doc.add(table);
             }
 
             doc.add(paid
                     ? stamp("PAID IN FULL — thank you for your business.", GREEN)
                     : stamp("BALANCE DUE: " + money(inv.getBalanceDue()), RED));
-            doc.add(note("Card payments are processed without storing card numbers. Keep this document for warranty claims — "
+
+            if (!paid) {
+                doc.add(section("How to pay"));
+                int[] aligns = {LEFT, LEFT};
+                PdfPTable ways = table(new float[]{1.2f, 3.6f}, new String[]{"Where", "Payment methods"}, aligns);
+                row(ways, 0, aligns, "Online", inv.getCustomerUsername() == null
+                        ? "Register on our website with the email on this bill to pay online."
+                        : "Sign in, open My Garage > My Bills and choose Pay now: debit or credit card, online banking or mobile wallet.");
+                row(ways, 1, aligns, "At the counter", "Cash, card or bank transfer — quote " + inv.getInvoiceNumber() + ".");
+                row(ways, 2, aligns, "Loyalty points", "Lanka Auto Rewards points can pay part or all of this bill, online or at the counter.");
+                doc.add(ways);
+            }
+            if (paid) doc.add(note("Card payments are processed without storing card numbers. Keep this document for warranty claims — "
                     + "parts are covered from the date of this bill."));
         });
     }
@@ -89,10 +95,9 @@ public class ReceiptPdfService {
         return lines;
     }
 
+    // The method with its details, plus cash change and the gateway / transfer reference.
     private static String methodText(InvoicePayment p) {
-        String base = METHOD.getOrDefault(p.getMethod(), p.getMethod());
-        if (p.getCardLast4() != null) base += " " + (p.getCardBrand() != null ? p.getCardBrand() + " " : "") + "ending " + p.getCardLast4();
-        if (p.getPointsRedeemed() != null) base += " (" + p.getPointsRedeemed() + " pts)";
+        String base = p.getMethodLabel();
         if (InvoicePayment.CASH.equals(p.getMethod()) && p.getChangeGiven() != null && p.getChangeGiven().signum() > 0) {
             base += " — tendered " + money(p.getAmountTendered()) + ", change " + money(p.getChangeGiven());
         }

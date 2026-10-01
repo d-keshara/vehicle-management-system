@@ -12,6 +12,8 @@ import java.util.List;
 public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
     List<AuditLog> findAllByOrderByTimestampDesc();
 
+    List<AuditLog> findTop15ByPerformedByOrderByTimestampDesc(String performedBy);
+
     // NEW: Tells the database to delete logs before a given date
     @Transactional
     void deleteByTimestampBefore(LocalDateTime cutoffDate);

@@ -50,8 +50,8 @@ public class InvoiceService {
     @Autowired private AuditLogService auditLogService;
 
     public record PaymentRequest(String method, Double amount, Double amountTendered, String reference, Integer pointsToRedeem) {}
-    // amount: null pays the whole balance; a smaller amount is accepted only on a repayment plan.
-    public record OnlinePaymentRequest(String cardNumber, String expiry, String cvc, String cardholderName, Integer pointsToRedeem, Double amount) {}
+    // What a customer is about to pay online: the money to charge and the points to spend.
+    public record Checkout(CustomerInvoice invoice, BigDecimal charge, int points) {}
 
     // --- Creating invoices -------------------------------------------------------------
 
@@ -67,10 +67,11 @@ public class InvoiceService {
         inv.setVehicleRegNo(b.getVehicleRegNo());
         inv.setDescription(b.getServicePackage() + " — JOB-" + b.getBookingID());
         inv.setLineSummary(b.getPartsUsedSummary());
-        inv.setSubTotal(money(b.getSubTotal()));
+        BigDecimal total = billTotal(b);
+        inv.setSubTotal(b.getSubTotal() != null ? money(b.getSubTotal()) : total);
         inv.setDiscountAmount(money(b.getDiscountAmount()));
         inv.setTaxAmount(money(b.getTaxAmount()));
-        inv.setTotalAmount(money(b.getNetTotal()));
+        inv.setTotalAmount(total);
         inv.setAmountPaid(Money.ZERO);
         inv.setBalanceDue(inv.getTotalAmount());
         inv.setStatus(CustomerInvoice.UNPAID);
@@ -139,6 +140,9 @@ public class InvoiceService {
             throw bad("Enter an amount to collect.");
         }
         settleIfPaid(inv);
+        // Paid in full: the receipt email goes out above. A part payment is confirmed
+        // to the customer too, so nothing is recorded against their bill unseen.
+        if (inv.getBalanceDue().signum() > 0) notifyPartPayment(inv, pointsPayment, moneyPayment);
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("invoice", inv);
@@ -147,48 +151,71 @@ public class InvoiceService {
         return out;
     }
 
-    // Customer pays their own bill online through the simulated card gateway.
-    // Only brand, last 4 digits and the gateway reference are kept — never the
-    // card number or CVC.
+    // Online payment, step 1: check what the signed-in customer wants to pay before
+    // a gateway session is opened. amount is the money to charge after points
+    // (null = whatever is left of the balance); less than the full balance is
+    // accepted only on a repayment plan.
+    public Checkout prepareOnlineCheckout(Long invoiceId, Double amount, Integer pointsToRedeem) {
+        CustomerInvoice inv = openInvoice(invoiceId);
+        if (!auth().getName().equals(inv.getCustomerUsername())) throw forbidden("This isn't your bill.");
+
+        int points = pointsToRedeem == null ? 0 : pointsToRedeem;
+        if (points < 0) throw bad("Points can't be negative.");
+        BigDecimal pointsValue = Money.ZERO;
+        if (points > 0) {
+            CustomerProfile profile = profileFor(inv).orElseThrow(() -> bad("This bill isn't linked to a loyalty member, so points can't be used."));
+            if (points > profile.getLoyaltyPoints()) throw bad("You only have " + profile.getLoyaltyPoints() + " points.");
+            pointsValue = BigDecimal.valueOf(points * loyaltyService.pointValue()).setScale(2, RoundingMode.HALF_UP);
+            if (pointsValue.compareTo(inv.getBalanceDue()) > 0) throw bad("Those points are worth more than the balance due.");
+        }
+
+        BigDecimal remaining = inv.getBalanceDue().subtract(pointsValue);
+        BigDecimal charge = amount == null ? remaining : money(amount);
+        if (charge.signum() < 0 || (charge.signum() == 0 && points == 0)) throw bad("Enter an amount to pay.");
+        if (charge.compareTo(remaining) > 0) throw bad("That's more than the balance due (Rs. " + remaining + ").");
+        if (charge.compareTo(remaining) < 0 && !receivablesService.hasPlan(invoiceId)) {
+            throw bad("This bill has to be paid in full. Ask the finance office about a repayment plan.");
+        }
+        return new Checkout(inv, charge, points);
+    }
+
+    // Online payment, step 2: the gateway approved the charge (result is null when
+    // points alone cover the bill). Only the method, provider, masked account and
+    // gateway reference are kept — never a card number, CVC or OTP.
     @Transactional
-    public Map<String, Object> payOnline(Long invoiceId, OnlinePaymentRequest req) {
+    public InvoicePayment recordGatewayPayment(Long invoiceId, BigDecimal charge, int points, SimulatedGateway.Result result) {
         Authentication auth = auth();
         CustomerInvoice inv = openInvoice(invoiceId);
         if (!auth.getName().equals(inv.getCustomerUsername())) throw forbidden("This isn't your bill.");
+        if (charge.compareTo(inv.getBalanceDue()) > 0) throw bad(inv.getInvoiceNumber() + " now has only Rs. " + inv.getBalanceDue() + " left to pay.");
 
-        boolean usedPoints = req.pointsToRedeem() != null && req.pointsToRedeem() > 0;
-        if (usedPoints) redeemPoints(inv, req.pointsToRedeem());
-
-        // After any points: charge the whole balance, or the instalment amount asked for.
-        BigDecimal charge = req.amount() == null ? inv.getBalanceDue() : money(req.amount());
-        if (charge.signum() < 0 || (charge.signum() == 0 && !usedPoints)) throw bad("Enter an amount to pay.");
-        if (charge.compareTo(inv.getBalanceDue()) > 0) throw bad("That's more than the balance due (Rs. " + inv.getBalanceDue() + ").");
-        if (charge.compareTo(inv.getBalanceDue()) < 0 && !receivablesService.hasPlan(invoiceId)) {
-            throw bad("This bill has to be paid in full. Ask the finance office about a repayment plan.");
-        }
-
-        InvoicePayment card = null;
+        InvoicePayment payment = points > 0 ? redeemPoints(inv, points) : null;
         if (charge.signum() > 0) {
-            SimulatedGateway.Result result = SimulatedGateway.charge(req.cardNumber(), req.expiry(), req.cvc(), req.cardholderName());
-            card = new InvoicePayment();
-            card.setInvoice(inv);
-            card.setMethod(InvoicePayment.ONLINE);
-            card.setAmount(charge);
-            card.setReference(result.reference());
-            card.setCardBrand(result.brand());
-            card.setCardLast4(result.last4());
-            card.setReceivedBy("ONLINE (" + auth.getName() + ")");
-            card = numberPayment(paymentRepository.save(card));
-            applyPayment(inv, card.getAmount());
-            auditLogService.logAction("ONLINE_PAYMENT", inv.getInvoiceNumber() + " paid online Rs." + card.getAmount() + " by " + auth.getName()
-                    + " (" + result.brand() + " •••• " + result.last4() + ", " + result.reference() + ")");
+            InvoicePayment online = new InvoicePayment();
+            online.setInvoice(inv);
+            online.setMethod(InvoicePayment.ONLINE);
+            online.setAmount(charge);
+            online.setReference(result.reference());
+            online.setOnlineChannel(result.channel());
+            online.setProvider(result.provider());
+            if (SimulatedGateway.CARD.equals(result.channel())) {
+                online.setCardBrand(result.brand());
+                online.setCardLast4(result.mask());
+            } else {
+                online.setAccountMask(result.mask());
+            }
+            online.setReceivedBy("ONLINE (" + auth.getName() + ")");
+            payment = numberPayment(paymentRepository.save(online));
+            applyPayment(inv, charge);
+            auditLogService.logAction("ONLINE_PAYMENT", inv.getInvoiceNumber() + " paid online Rs." + charge + " by " + auth.getName()
+                    + " (" + payment.getMethodLabel() + ", " + result.reference() + ")");
         }
         settleIfPaid(inv);
+        return payment;
+    }
 
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("invoice", inv);
-        out.put("payment", card);
-        return out;
+    public String descriptionOf(Long invoiceId) {
+        return invoiceRepository.findById(invoiceId).map(CustomerInvoice::getDescription).orElse("");
     }
 
     // --- Reading -----------------------------------------------------------------------------
@@ -253,6 +280,7 @@ public class InvoiceService {
 
     // Completed jobs from before billing existed get their invoice on startup.
     @EventListener(ApplicationReadyEvent.class)
+    @org.springframework.core.annotation.Order(1)
     @Transactional
     public void backfillInvoices() {
         int created = 0;
@@ -263,6 +291,54 @@ public class InvoiceService {
             }
         }
         if (created > 0) System.out.println("Billing backfill: issued invoices for " + created + " completed jobs awaiting payment.");
+
+        // Repair: the first backfill billed older jobs from netTotal only, which they
+        // never had, so they were issued at Rs. 0 and closed as paid with no payment.
+        // Re-issue those for the amount on the job card and put them back to unpaid.
+        int reopened = 0;
+        for (CustomerInvoice inv : invoiceRepository.findAll()) {
+            if (!CustomerInvoice.SERVICE_JOB.equals(inv.getSourceType()) || inv.getTotalAmount().signum() != 0) continue;
+            if (!paymentRepository.findByInvoiceInvoiceIdOrderByPaidAtAsc(inv.getInvoiceId()).isEmpty()) continue;
+            ServiceBooking b = bookingRepository.findById(inv.getSourceId()).orElse(null);
+            if (b == null || b.getNetTotal() != null) continue; // a real no-charge job
+            BigDecimal owed = billTotal(b);
+            if (owed.signum() <= 0) continue;
+
+            inv.setSubTotal(owed);
+            inv.setTotalAmount(owed);
+            inv.setBalanceDue(owed);
+            inv.setStatus(CustomerInvoice.UNPAID);
+            inv.setPaidAt(null);
+            if (inv.getLineSummary() == null) inv.setLineSummary(b.getPartsUsedSummary());
+            invoiceRepository.save(inv);
+            if (ServiceBooking.PAID.equals(b.getStatus())) {
+                b.setStatus(ServiceBooking.COMPLETED);
+                bookingRepository.save(b);
+                BookingEvent e = new BookingEvent();
+                e.setBooking(b);
+                e.setAction("PAYMENT_REOPENED");
+                e.setFromStatus(ServiceBooking.PAID);
+                e.setToStatus(ServiceBooking.COMPLETED);
+                e.setNote(inv.getInvoiceNumber() + " re-issued for Rs. " + owed + " — it had been closed at Rs. 0 with no payment");
+                e.setPerformedBy("SYSTEM_AUTO");
+                bookingEventRepository.save(e);
+            }
+            auditLogService.logAction("INVOICE_CORRECTED", inv.getInvoiceNumber() + " for JOB-" + b.getBookingID()
+                    + " re-issued for Rs." + owed + " and reopened: it was closed at Rs.0 without any payment");
+            reopened++;
+        }
+        if (reopened > 0) System.out.println("Billing repair: " + reopened + " job invoices closed at Rs. 0 were re-issued and reopened.");
+
+        // Invoices paid before the "paid via" summary existed.
+        for (CustomerInvoice inv : invoiceRepository.findAll()) {
+            if (inv.getPaidVia() == null && inv.getAmountPaid().signum() > 0) {
+                String used = methodsUsed(inv.getInvoiceId());
+                if (used != null) {
+                    inv.setPaidVia(used);
+                    invoiceRepository.save(inv);
+                }
+            }
+        }
     }
 
     // --- helpers -------------------------------------------------------------------------------
@@ -278,18 +354,16 @@ public class InvoiceService {
         String ref = reference == null ? null : reference.trim();
         switch (method) {
             case InvoicePayment.CASH -> {
-                BigDecimal given = tendered == null ? amount : money(tendered);
+                if (tendered == null) throw bad("Enter the cash the customer handed over.");
+                BigDecimal given = money(tendered);
                 if (given.compareTo(amount) < 0) throw bad("Cash tendered is less than the amount being paid.");
                 p.setAmountTendered(given);
                 p.setChangeGiven(given.subtract(amount));
             }
             case InvoicePayment.CARD -> {
-                // Terminal slip: keep only the last 4 digits if a number was typed.
-                if (ref != null && ref.replaceAll("\\D", "").length() >= 4) {
-                    String digits = ref.replaceAll("\\D", "");
-                    p.setCardLast4(digits.substring(digits.length() - 4));
-                    ref = "Terminal slip";
-                }
+                // The card terminal prints a slip for every approved sale: its number is the proof.
+                if (ref == null || ref.length() < 4) throw bad("Enter the approval / slip number printed by the card terminal.");
+                ref = "Slip " + ref;
             }
             case InvoicePayment.BANK_TRANSFER -> {
                 if (ref == null || ref.length() < 4) throw bad("Enter the bank transfer reference.");
@@ -329,7 +403,15 @@ public class InvoiceService {
         inv.setAmountPaid(inv.getAmountPaid().add(amount));
         inv.setBalanceDue(inv.getTotalAmount().subtract(inv.getAmountPaid()).max(Money.ZERO));
         inv.setStatus(inv.getBalanceDue().signum() == 0 ? CustomerInvoice.PAID : CustomerInvoice.PARTIALLY_PAID);
+        inv.setPaidVia(methodsUsed(inv.getInvoiceId()));
         invoiceRepository.save(inv);
+    }
+
+    // "Loyalty points, Online card" — each method once, in the order first used.
+    private String methodsUsed(Long invoiceId) {
+        String joined = paymentRepository.findByInvoiceInvoiceIdOrderByPaidAtAsc(invoiceId).stream()
+                .map(InvoicePayment::getMethodName).distinct().collect(Collectors.joining(", "));
+        return joined.isEmpty() ? null : (joined.length() > 120 ? joined.substring(0, 120) : joined);
     }
 
     // When the bill is fully paid: close the job, award loyalty on the money part,
@@ -365,15 +447,40 @@ public class InvoiceService {
         emailReceipt(inv, payments);
     }
 
+    private void notifyPartPayment(CustomerInvoice inv, InvoicePayment... recorded) {
+        if (inv.getCustomerEmail() == null || inv.getCustomerEmail().isBlank()) return;
+        StringBuilder lines = new StringBuilder();
+        for (InvoicePayment p : recorded) {
+            if (p == null) continue;
+            lines.append("  ").append(p.getReceiptNumber()).append(" — Rs. ").append(String.format("%,.2f", p.getAmount()))
+                    .append(" by ").append(p.getMethodLabel()).append(", recorded by ").append(p.getReceivedBy()).append("\n");
+        }
+        String text = "Dear " + inv.getCustomerName() + ",\n\n"
+                + "A payment was recorded on your bill " + inv.getInvoiceNumber() + " (" + inv.getDescription() + "):\n\n" + lines
+                + "\nBalance still due: Rs. " + String.format("%,.2f", inv.getBalanceDue()) + "\n\n"
+                + "If you did not make this payment, please contact us straight away.\n\nLanka Auto Care";
+        emailService.sendHtmlEmail(inv.getCustomerEmail(), "Payment received on " + inv.getInvoiceNumber() + " — Lanka Auto Care",
+                "<pre style=\"font-family:Arial,sans-serif;font-size:14px;white-space:pre-wrap\">" + text.replace("&", "&amp;").replace("<", "&lt;") + "</pre>", text);
+    }
+
     private void emailReceipt(CustomerInvoice inv, List<InvoicePayment> payments) {
         if (inv.getCustomerEmail() == null || inv.getCustomerEmail().isBlank()) return;
         byte[] pdf = receiptPdfService.render(inv, payments);
         String body = "Dear " + inv.getCustomerName() + ",\n\n"
                 + "Thank you for your payment. Your receipt for " + inv.getInvoiceNumber() + " (" + inv.getDescription() + ") is attached.\n\n"
                 + "Total paid: Rs. " + String.format("%,.2f", inv.getTotalAmount()) + "\n\n"
+                + "If you did not make this payment, please contact us straight away.\n\n"
                 + "Lanka Auto Care";
         emailService.sendEmailWithAttachment(inv.getCustomerEmail(), "Your receipt " + inv.getInvoiceNumber() + " — Lanka Auto Care",
                 body, pdf, inv.getInvoiceNumber() + ".pdf");
+    }
+
+    // What a job is billed for. Jobs completed before the pricing breakdown existed
+    // only recorded their total in totalPartsCost.
+    private static BigDecimal billTotal(ServiceBooking b) {
+        if (b.getNetTotal() != null) return money(b.getNetTotal());
+        double legacy = (b.getTotalPartsCost() == null ? 0.0 : b.getTotalPartsCost());
+        return money(legacy);
     }
 
     private Optional<CustomerProfile> profileFor(CustomerInvoice inv) {

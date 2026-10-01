@@ -157,11 +157,11 @@ public class ServiceBookingController {
         return run(() -> serviceBookingService.requeue(id));
     }
 
-    // Legacy: maps IN_PROGRESS / CANCELLED / PENDING onto the proper transitions.
-    @PutMapping("/{id}/status")
-    @PreAuthorize("hasAnyAuthority(" + WORKSHOP + ")")
-    public ResponseEntity<?> updateLiveStatus(@PathVariable Long id, @RequestParam String status) {
-        return run(() -> serviceBookingService.updateJobStatus(id, status));
+    // Release the vehicle to the customer (only after the bill is paid).
+    @PutMapping("/{id}/handover")
+    @PreAuthorize("hasAnyAuthority('CUSTOMER_RELATIONS_OFFICER', " + MANAGERS + ")")
+    public ResponseEntity<?> handOver(@PathVariable Long id) {
+        return run(() -> serviceBookingService.handOver(id));
     }
 
     @DeleteMapping("/{id}")

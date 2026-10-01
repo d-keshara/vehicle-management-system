@@ -215,9 +215,14 @@ public class ServiceBookingService {
     public ServiceBooking assign(Long id, AssignRequest req) {
         requireManager();
         ServiceBooking b = find(id);
-        if (!Set.of(ServiceBooking.PENDING, ServiceBooking.CONFIRMED).contains(b.getStatus())) {
+        // A job already under way can be allocated only if it never was (jobs from
+        // before allocation was recorded); it stays in its current status.
+        boolean unallocatedInProgress = b.getAssignedBy() == null
+                && Set.of(ServiceBooking.IN_PROGRESS, ServiceBooking.DELAYED).contains(b.getStatus());
+        if (!unallocatedInProgress && !Set.of(ServiceBooking.PENDING, ServiceBooking.CONFIRMED).contains(b.getStatus())) {
             throw bad("Only pending or confirmed bookings can be (re)assigned.");
         }
+        if (unallocatedInProgress) return allocateInProgress(b, req);
         UserAccount tech = validateAssignment(b, req.technicianUsername(), req.bay());
         String from = b.getStatus();
         boolean reassigned = ServiceBooking.CONFIRMED.equals(from);
@@ -225,6 +230,8 @@ public class ServiceBookingService {
         b.setAssignedTechnicianUsername(tech.getUsername());
         b.setTechnicianName(tech.getFullName());
         b.setAssignedServiceBay(normaliseBay(req.bay()));
+        b.setAssignedBy(auth().getName());
+        b.setAssignedAt(LocalDateTime.now());
         if (!isBlank(req.managerNotes())) b.setManagerNotes(trim(req.managerNotes(), 1000));
         b.setStatus(ServiceBooking.CONFIRMED);
         ServiceBooking saved = serviceBookingRepository.save(b);
@@ -238,6 +245,31 @@ public class ServiceBookingService {
         return saved;
     }
 
+    // Allocation for a job that was already in progress without one: no roster or
+    // slot check (its appointment time is in the past), just a real technician and bay.
+    private ServiceBooking allocateInProgress(ServiceBooking b, AssignRequest req) {
+        if (isBlank(req.technicianUsername())) throw bad("Choose a technician.");
+        UserAccount tech = userAccountRepository.findByUsername(req.technicianUsername().trim())
+                .filter(u -> "TECHNICIAN".equals(u.getRole()) && u.isAccountEnabled())
+                .orElseThrow(() -> bad("That person isn't an active technician."));
+        b.setAssignedTechnicianUsername(tech.getUsername());
+        b.setTechnicianName(tech.getFullName());
+        b.setAssignedServiceBay(normaliseBay(req.bay()));
+        b.setAssignedBy(auth().getName());
+        b.setAssignedAt(LocalDateTime.now());
+        ServiceBooking saved = serviceBookingRepository.save(b);
+        record(saved, "REASSIGNED", b.getStatus(), b.getStatus(), tech.getFullName() + " · " + saved.getAssignedServiceBay());
+        auditLogService.logAction("JOB_ASSIGNED", ref(saved) + " (already in progress) allocated to " + tech.getFullName() + " in " + saved.getAssignedServiceBay());
+        return saved;
+    }
+
+    // Work on a job needs the manager's allocation on record, whoever is asking.
+    private void requireAllocated(ServiceBooking b) {
+        if (b.getAssignedBy() == null || b.getAssignedTechnicianUsername() == null) {
+            throw bad("The service center manager hasn't allocated a technician and bay to " + ref(b) + " yet.");
+        }
+    }
+
     @Transactional
     public ServiceBooking start(Long id) {
         ServiceBooking b = find(id);
@@ -245,6 +277,7 @@ public class ServiceBookingService {
         if (!ServiceBooking.CONFIRMED.equals(b.getStatus())) {
             throw bad(ServiceBooking.PENDING.equals(b.getStatus()) ? "Assign a technician and bay before starting the job." : "Only confirmed jobs can be started.");
         }
+        requireAllocated(b);
         if (b.getPreferredDate().toLocalDate().isAfter(LocalDate.now())) throw bad("This job is booked for " + b.getPreferredDate().format(WHEN) + " — it can't be started early.");
 
         b.setStatus(ServiceBooking.IN_PROGRESS);
@@ -291,7 +324,15 @@ public class ServiceBookingService {
         if (!Set.of(ServiceBooking.IN_PROGRESS, ServiceBooking.DELAYED).contains(booking.getStatus())) {
             throw bad("Only jobs in progress can be completed.");
         }
+        requireAllocated(booking);
         if (laborCharge != null && (laborCharge < 0 || laborCharge > 1_000_000)) throw bad("Labour charge must be between 0 and Rs. 1,000,000.");
+        // A technician may add labour but not charge less than the package price the
+        // customer was quoted; only a manager can discount it.
+        boolean manager = hasAnyRole(auth(), MANAGERS);
+        double quoted = booking.getQuotedPrice() != null ? booking.getQuotedPrice() : 0.0;
+        if (!manager && laborCharge != null && laborCharge < quoted) {
+            throw bad("Labour can't be less than the quoted Rs. " + String.format("%,.2f", quoted) + ". Ask the service center manager to approve a lower charge.");
+        }
         String from = booking.getStatus();
 
         double baseCost = 0.0;
@@ -321,6 +362,13 @@ public class ServiceBookingService {
         baseCost += labour;
         booking.setLaborCharge(labour);
         if (labour > 0) summaryBuilder.append("\nService / Labour (").append(booking.getServicePackage()).append("): Rs.").append(String.format("%.2f", labour)).append("\n");
+
+        // A job with nothing to bill would be marked paid straight away, so a technician
+        // can't close one; a manager can (goodwill / warranty work) and it is logged.
+        if (baseCost <= 0) {
+            if (!manager) throw bad("This job has no labour or parts to bill. Ask the service center manager to close it as a no-charge job.");
+            auditLogService.logAction("JOB_NO_CHARGE", ref(booking) + " (" + booking.getVehicleRegNo() + ") completed with no charge by " + techName);
+        }
 
         // 3. ENTERPRISE PRICING ENGINE (TAX & DISCOUNT CALCULATION)
         List<PricingRule> activeRules = pricingRuleRepository.findByIsActiveTrue();
@@ -453,16 +501,23 @@ public class ServiceBookingService {
         return saved;
     }
 
-    // Old /status endpoint: mapped onto the proper transitions so it can't set arbitrary states.
+    // Final step: the vehicle leaves the workshop. Only once the bill is fully paid,
+    // so a job can't be closed off with money still owed.
     @Transactional
-    public ServiceBooking updateJobStatus(Long id, String newStatus) {
-        String s = newStatus == null ? "" : newStatus.trim().toUpperCase();
-        return switch (s) {
-            case ServiceBooking.IN_PROGRESS -> find(id).getStatus().equals(ServiceBooking.DELAYED) ? resume(id) : start(id);
-            case ServiceBooking.CANCELLED -> cancel(id, "Cancelled from the workshop");
-            case ServiceBooking.PENDING -> requeue(id);
-            default -> throw bad("Use the dedicated action for status " + s + ".");
-        };
+    public ServiceBooking handOver(Long id) {
+        Authentication auth = auth();
+        if (!hasAnyRole(auth, MANAGERS) && !hasAnyRole(auth, FRONT_DESK)) throw forbidden("Only the service center manager or front desk can hand a vehicle over.");
+        ServiceBooking b = find(id);
+        if (ServiceBooking.COMPLETED.equals(b.getStatus())) throw bad(ref(b) + " hasn't been paid yet — the bill must be settled before the vehicle is released.");
+        if (!ServiceBooking.PAID.equals(b.getStatus())) throw bad("Only completed, paid jobs can be handed over.");
+        if (b.getHandedOverAt() != null) throw bad(ref(b) + " was already handed over.");
+
+        b.setHandedOverAt(LocalDateTime.now());
+        b.setHandedOverBy(auth.getName());
+        ServiceBooking saved = serviceBookingRepository.save(b);
+        record(saved, "HANDED_OVER", ServiceBooking.PAID, ServiceBooking.PAID, null);
+        auditLogService.logAction("VEHICLE_HANDED_OVER", ref(saved) + " (" + saved.getVehicleRegNo() + ") released to the customer by " + auth.getName());
+        return saved;
     }
 
     @Transactional
@@ -475,25 +530,47 @@ public class ServiceBookingService {
         auditLogService.logAction("JOB_DELETED", "Deleted cancelled " + ref(booking) + " for vehicle: " + booking.getVehicleRegNo());
     }
 
-    // Before technician assignment existed, starting a job stored the technician's
-    // username in technicianName only. Link those open jobs to the account so the
-    // technician can still complete them under the new ownership rules.
+    // Bring older jobs in line with the stricter flow (runs after the invoice backfill):
+    //  - an open job counts as allocated only if a manager's confirmation is on its
+    //    timeline; anything else must be allocated by the manager before work continues;
+    //  - jobs paid before hand-over was tracked are treated as already released.
     @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    @org.springframework.core.annotation.Order(2)
     @Transactional
-    public void backfillLegacyTechnicians() {
-        int linked = 0;
+    public void backfillAllocationsAndHandovers() {
+        int linked = 0, released = 0;
         for (ServiceBooking b : serviceBookingRepository.findByStatusIn(List.of(ServiceBooking.CONFIRMED, ServiceBooking.IN_PROGRESS, ServiceBooking.DELAYED))) {
-            if (b.getAssignedTechnicianUsername() != null || isBlank(b.getTechnicianName())) continue;
-            Optional<UserAccount> tech = userAccountRepository.findByUsername(b.getTechnicianName())
-                    .filter(u -> "TECHNICIAN".equals(u.getRole()));
-            if (tech.isPresent()) {
-                b.setAssignedTechnicianUsername(tech.get().getUsername());
-                b.setTechnicianName(tech.get().getFullName());
+            if (b.getAssignedBy() != null) continue;
+            Optional<BookingEvent> confirmation = eventRepository.findByBookingBookingIDOrderByCreatedAtAsc(b.getBookingID()).stream()
+                    .filter(e -> Set.of("CONFIRMED", "REASSIGNED").contains(e.getAction()))
+                    .reduce((first, second) -> second);
+            if (confirmation.isPresent() && b.getAssignedTechnicianUsername() != null) {
+                b.setAssignedBy(confirmation.get().getPerformedBy());
+                b.setAssignedAt(confirmation.get().getCreatedAt());
                 serviceBookingRepository.save(b);
                 linked++;
             }
         }
-        if (linked > 0) System.out.println("Booking backfill: linked " + linked + " open jobs to their technician accounts.");
+        for (ServiceBooking b : serviceBookingRepository.findByStatusIn(List.of(ServiceBooking.PAID))) {
+            if (b.getCompletedAt() != null) continue;
+            // An old job whose bill was re-opened and then really paid is not "already
+            // released": it waits for a hand-over like any other paid job.
+            boolean billReopened = eventRepository.findByBookingBookingIDOrderByCreatedAtAsc(b.getBookingID()).stream()
+                    .anyMatch(e -> "PAYMENT_REOPENED".equals(e.getAction()));
+            if (billReopened) {
+                if (b.getHandedOverBy() != null && b.getHandedOverBy().startsWith("SYSTEM")) {
+                    b.setHandedOverAt(null);
+                    b.setHandedOverBy(null);
+                    serviceBookingRepository.save(b);
+                }
+            } else if (b.getHandedOverAt() == null) {
+                b.setHandedOverAt(b.getPreferredDate());
+                b.setHandedOverBy("SYSTEM (before hand-over tracking)");
+                serviceBookingRepository.save(b);
+                released++;
+            }
+        }
+        if (linked + released > 0) System.out.println("Booking backfill: " + linked + " open jobs linked to their manager allocation, " + released + " old paid jobs marked as handed over.");
     }
 
     // --- helpers -------------------------------------------------------------------------

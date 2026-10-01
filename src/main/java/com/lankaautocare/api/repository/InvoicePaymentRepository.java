@@ -13,4 +13,7 @@ public interface InvoicePaymentRepository extends JpaRepository<InvoicePayment, 
     List<InvoicePayment> findByInvoiceInvoiceIdOrderByPaidAtAsc(Long invoiceId);
 
     List<InvoicePayment> findByPaidAtBetweenOrderByPaidAtDesc(LocalDateTime from, LocalDateTime to);
+
+    // A customer's payment history across all their bills.
+    List<InvoicePayment> findByInvoiceCustomerUsernameOrderByPaidAtDesc(String customerUsername);
 }

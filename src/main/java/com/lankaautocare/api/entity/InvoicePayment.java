@@ -57,6 +57,17 @@ public class InvoicePayment {
     @Column(length = 4)
     private String cardLast4;
 
+    // ONLINE only: how it was paid through the gateway (CARD / BANK / WALLET),
+    // the bank or wallet used, and the last digits of the account or mobile.
+    @Column(length = 20)
+    private String onlineChannel;
+
+    @Column(length = 60)
+    private String provider;
+
+    @Column(length = 8)
+    private String accountMask;
+
     // LOYALTY_POINTS only: points spent.
     private Integer pointsRedeemed;
 
@@ -73,5 +84,28 @@ public class InvoicePayment {
 
     public Long getInvoiceId() {
         return invoice == null ? null : invoice.getInvoiceId();
+    }
+
+    // Short name of the method, e.g. "Online banking" — used in lists and totals.
+    public String getMethodName() {
+        if (method == null) return "";
+        return switch (method) {
+            case CASH -> "Cash";
+            case CARD -> "Card";
+            case BANK_TRANSFER -> "Bank transfer";
+            case LOYALTY_POINTS -> "Loyalty points";
+            case ONLINE -> "BANK".equals(onlineChannel) ? "Online banking" : "WALLET".equals(onlineChannel) ? "Mobile wallet" : "Online card";
+            default -> method;
+        };
+    }
+
+    // The method with its details, e.g. "Online card — VISA ending 4242" — used on receipts.
+    public String getMethodLabel() {
+        String label = getMethodName();
+        if (provider != null) label += " — " + provider;
+        if (cardLast4 != null) label += (provider == null ? " — " : " ") + (cardBrand != null ? cardBrand + " " : "") + "ending " + cardLast4;
+        if (accountMask != null) label += " ending " + accountMask;
+        if (pointsRedeemed != null) label += " (" + pointsRedeemed + " pts)";
+        return label;
     }
 }
