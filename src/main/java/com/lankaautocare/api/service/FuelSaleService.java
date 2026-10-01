@@ -40,6 +40,12 @@ public class FuelSaleService {
     @Autowired
     private AuditLogService auditLogService;
 
+    @Autowired
+    private CustomerProfileService customerProfileService;
+
+    @Autowired
+    private FuelReceiptPdfService fuelReceiptPdfService;
+
     // Sanity cap on a single pump transaction — well above any real vehicle
     // tank, low enough to catch a slipped decimal point.
     @Value("${autocare.fuel.max-liters-per-sale:1000}")
@@ -91,8 +97,12 @@ public class FuelSaleService {
         return summary;
     }
 
+    // vehicleRegNo is optional: when given, the sale shows up in that customer's portal.
     @Transactional
-    public FuelSale processFuelSale(String fuelType, Integer requestedPump, Double litersPumped, String paymentMethod) {
+    public FuelSale processFuelSale(String fuelType, Integer requestedPump, Double litersPumped, String paymentMethod, String vehicleRegNo) {
+        String vehicle = vehicleRegNo == null || vehicleRegNo.isBlank() ? null : vehicleRegNo.trim().toUpperCase();
+        if (vehicle != null && !vehicle.matches("[A-Z0-9 -]{3,15}"))
+            throw new RuntimeException("Vehicle number looks wrong — use letters, digits and dashes (e.g. CAB-4521).");
         if (fuelType == null || fuelType.isBlank())
             throw new RuntimeException("Select a fuel type.");
         String method = paymentMethod == null || paymentMethod.isBlank() ? "CASH" : paymentMethod.trim().toUpperCase();
@@ -154,6 +164,7 @@ public class FuelSaleService {
         sale.setTotalCost(secureTotalCost);
         sale.setUnitPrice(unitPrice);
         sale.setPaymentMethod(method);
+        sale.setVehicleRegNo(vehicle);
         sale.setShiftId(shift.getId());
         sale.setAttendantName(shift.getAttendantUsername());
         sale.setRecordedBy(currentUsername);
@@ -167,6 +178,25 @@ public class FuelSaleService {
                 + tank.getFuelType() + " at Pump " + shift.getPumpNumber() + " for Rs." + secureTotalCost + " (" + method + ")" + coverNote);
 
         return savedSale;
+    }
+
+    // Fuel purchases linked to the signed-in customer's vehicle.
+    public List<FuelSale> mySales(String username) {
+        String vehicle = customerProfileService.findForUser(username).map(p -> p.getVehicleRegNo()).orElse(null);
+        if (vehicle == null || vehicle.isBlank()) return List.of();
+        return fuelSaleRepository.findTop50ByVehicleRegNoIgnoreCaseOrderBySaleIdDesc(vehicle.trim());
+    }
+
+    // Receipt PDF. Attendants get only their own sales; customers only sales for their vehicle.
+    public byte[] receiptPdf(Long saleId, Authentication auth) {
+        FuelSale sale = fuelSaleRepository.findById(saleId)
+                .orElseThrow(() -> new RuntimeException("Sale record not found."));
+        boolean isCustomer = auth.getAuthorities().stream().anyMatch(a -> "CUSTOMER".equals(a.getAuthority()));
+        if (isCustomer && mySales(auth.getName()).stream().noneMatch(s -> s.getSaleId().equals(saleId)))
+            throw new SecurityException("This isn't your fuel purchase.");
+        if (isAttendant(auth) && !auth.getName().equals(sale.getAttendantName()))
+            throw new SecurityException("You can only print receipts for your own sales.");
+        return fuelReceiptPdfService.render(sale);
     }
 
     // Voiding keeps the row (status VOIDED) for the audit trail, and is only

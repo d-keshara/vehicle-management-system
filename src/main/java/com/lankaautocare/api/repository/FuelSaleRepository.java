@@ -17,6 +17,8 @@ public interface FuelSaleRepository extends JpaRepository<FuelSale, Long> {
 
     Page<FuelSale> findByAttendantName(String attendantName, Pageable pageable);
 
+    List<FuelSale> findTop50ByVehicleRegNoIgnoreCaseOrderBySaleIdDesc(String vehicleRegNo);
+
     // Non-voided sales belonging to one shift. Sales recorded before shiftId
     // existed are matched the old way (same attendant, on/after shift start)
     // so shifts that were already open during the upgrade still reconcile.

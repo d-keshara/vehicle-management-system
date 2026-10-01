@@ -22,7 +22,7 @@ public class FuelSaleController {
     // Only these fields are accepted from the client. Binding the
     // FuelSale entity directly let a caller send an existing saleId and
     // overwrite that record, or set its own attendant/total.
-    public record SellRequest(String fuelType, Integer pumpNumber, Double litersPumped, String paymentMethod) {}
+    public record SellRequest(String fuelType, Integer pumpNumber, Double litersPumped, String paymentMethod, String vehicleRegNo) {}
     public record VoidRequest(String reason) {}
 
     // ATTENDANTS CAN SELL (pump is taken from their open shift)
@@ -31,7 +31,7 @@ public class FuelSaleController {
     public ResponseEntity<?> recordSale(@RequestBody SellRequest request) {
         try {
             FuelSale completedSale = fuelSaleService.processFuelSale(
-                    request.fuelType(), request.pumpNumber(), request.litersPumped(), request.paymentMethod());
+                    request.fuelType(), request.pumpNumber(), request.litersPumped(), request.paymentMethod(), request.vehicleRegNo());
             return ResponseEntity.ok(completedSale);
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
@@ -53,6 +53,30 @@ public class FuelSaleController {
     @PreAuthorize("hasAnyAuthority('FUEL_STATION_SUPERVISOR', 'SUPER_ADMIN', 'EXECUTIVE_OWNER', 'ACCOUNTS_FINANCE_OFFICER', 'FUEL_ATTENDANT')")
     public ResponseEntity<Map<String, Object>> getTodaySummary() {
         return ResponseEntity.ok(fuelSaleService.getTodaySummary(SecurityContextHolder.getContext().getAuthentication()));
+    }
+
+    // A customer's own fuel purchases (sales recorded against their vehicle).
+    @GetMapping("/my")
+    @PreAuthorize("hasAuthority('CUSTOMER')")
+    public ResponseEntity<?> mySales() {
+        return ResponseEntity.ok(fuelSaleService.mySales(SecurityContextHolder.getContext().getAuthentication().getName()));
+    }
+
+    // Receipt PDF for one sale.
+    @GetMapping("/{saleId}/receipt")
+    @PreAuthorize("hasAnyAuthority('CUSTOMER', 'FUEL_STATION_SUPERVISOR', 'SUPER_ADMIN', 'SYSTEM_ADMIN', 'EXECUTIVE_OWNER', 'ACCOUNTS_FINANCE_OFFICER', 'FUEL_ATTENDANT')")
+    public ResponseEntity<?> receipt(@PathVariable Long saleId) {
+        try {
+            byte[] pdf = fuelSaleService.receiptPdf(saleId, SecurityContextHolder.getContext().getAuthentication());
+            return ResponseEntity.ok()
+                    .contentType(org.springframework.http.MediaType.APPLICATION_PDF)
+                    .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"fuel-receipt-" + saleId + ".pdf\"")
+                    .body(pdf);
+        } catch (SecurityException e) {
+            return ResponseEntity.status(403).body(e.getMessage());
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
     }
 
     // Replaces the old DELETE: the sale is marked VOIDED, not removed.

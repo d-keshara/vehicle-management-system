@@ -64,6 +64,11 @@ public class SparePart {
     @Column(nullable = true)
     private Boolean active;
 
+    // Customer warranty in months from the date of sale. Null = the shop default
+    // (autocare.warranty.default-months); 0 = sold without warranty.
+    @Column(nullable = true)
+    private Integer warrantyMonths;
+
     private LocalDateTime lastUpdated;
 
     @PrePersist

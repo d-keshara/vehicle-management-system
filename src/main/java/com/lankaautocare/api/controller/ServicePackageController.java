@@ -26,9 +26,9 @@ public class ServicePackageController {
         }
     }
 
-    // Bookable packages (customers and staff).
+    // Bookable packages — public (the home page shows them to visitors).
     @GetMapping
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("permitAll()")
     public ResponseEntity<?> active() {
         return run(packageService::active);
     }

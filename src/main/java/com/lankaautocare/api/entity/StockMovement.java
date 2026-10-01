@@ -19,6 +19,7 @@ public class StockMovement {
     public static final String PURCHASE = "PURCHASE";                  // purchase order received
     public static final String JOB_USAGE = "JOB_USAGE";                // used on a workshop job
     public static final String POS_SALE = "POS_SALE";                  // sold over the counter
+    public static final String WARRANTY_OUT = "WARRANTY_OUT";          // replacement handed to a customer under warranty
     public static final String RMA_OUT = "RMA_OUT";                    // defective stock returned to supplier
     public static final String RMA_REPLACEMENT = "RMA_REPLACEMENT";    // replacement received from supplier
     public static final String ADJUSTMENT = "ADJUSTMENT";              // physical count correction

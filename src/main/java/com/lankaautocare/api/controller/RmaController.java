@@ -6,6 +6,7 @@ import com.lankaautocare.api.entity.StockMovement;
 import com.lankaautocare.api.entity.Supplier;
 import com.lankaautocare.api.repository.RmaRequestRepository;
 import com.lankaautocare.api.service.AuditLogService;
+import com.lankaautocare.api.service.RmaService;
 import com.lankaautocare.api.service.SparePartService;
 import com.lankaautocare.api.service.SupplierService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,7 +17,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
-import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -39,6 +39,9 @@ public class RmaController {
 
     @Autowired
     private RmaRequestRepository rmaRepository;
+
+    @Autowired
+    private RmaService rmaService;
 
     @Autowired
     private SparePartService sparePartService; // all stock changes go through the movement ledger
@@ -89,23 +92,10 @@ public class RmaController {
             return ResponseEntity.badRequest().body("Insufficient stock. Cannot return more parts than currently exist in the database.");
         }
 
-        // Credit value is what we PAID for the parts (cost price), which is
-        // what the supplier refunds — not our retail selling price. Falls
-        // back to retail only for parts with no recorded cost.
-        BigDecimal perUnit = part.getCostPrice() != null && part.getCostPrice().signum() > 0 ? part.getCostPrice() : part.getUnitPrice();
-
-        RmaRequest rma = new RmaRequest();
-        rma.setPartCode(part.getPartCode());
-        rma.setPartName(part.getName());
-        rma.setQuantity(request.quantity());
-        rma.setReason(request.reason().trim());
-        rma.setSupplierId(supplier.getId());
-        rma.setSupplierName(supplier.getCompanyName());
-        rma.setTotalValue(perUnit == null ? 0.0 : perUnit.multiply(BigDecimal.valueOf(request.quantity())).doubleValue());
-        RmaRequest saved = rmaRepository.save(rma);
+        RmaRequest saved = rmaService.raise(part, request.quantity(), request.reason().trim(), supplier);
 
         // Deduct the defective stock from the live catalog (recorded against the RMA).
-        sparePartService.deductStock(part.getPartID(), request.quantity(), StockMovement.RMA_OUT, String.format("RMA-%04d", saved.getId()));
+        sparePartService.deductStock(part.getPartID(), request.quantity(), StockMovement.RMA_OUT, RmaService.reference(saved.getId()));
         return ResponseEntity.ok(saved);
     }
 

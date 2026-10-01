@@ -15,6 +15,7 @@ public class LoyaltyTransaction {
 
     public static final String EARNED = "EARNED";         // paid service bill
     public static final String ADJUSTMENT = "ADJUSTMENT"; // CRO goodwill bonus or correction
+    public static final String REDEEMED = "REDEEMED";     // spent against an invoice at payment
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

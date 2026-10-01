@@ -63,7 +63,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/bookings", "/api/bookings/**").authenticated()
                         // Service packages: everyone signed in can see what's bookable; the
                         // service center manager and admins maintain the catalogue.
-                        .requestMatchers(HttpMethod.GET, "/api/service-packages").authenticated()
+                        // The bookable catalogue (name, price, duration) is public so the
+                        // home page can show packages and prices to visitors.
+                        .requestMatchers(HttpMethod.GET, "/api/service-packages").permitAll()
                         .requestMatchers("/api/service-packages", "/api/service-packages/**").hasAnyAuthority("SERVICE_CENTER_MANAGER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
 
                         // 3. FINANCIALS
@@ -82,6 +84,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, "/api/pumps/handovers/*/approve", "/api/pumps/handovers/*/reject").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
                         // The sales ledger, tank levels and dip history are also read by Finance.
                         .requestMatchers(HttpMethod.GET, "/api/tanks", "/api/tanks/dips", "/api/tanks/price-history").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER", "FUEL_ATTENDANT", "ACCOUNTS_FINANCE_OFFICER")
+                        // Fuel receipts: a customer sees only purchases for their own vehicle (checked in FuelSaleService).
+                        .requestMatchers(HttpMethod.GET, "/api/fuel/my").hasAuthority("CUSTOMER")
+                        .requestMatchers(HttpMethod.GET, "/api/fuel/*/receipt").hasAnyAuthority("CUSTOMER", "FUEL_STATION_SUPERVISOR", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER", "FUEL_ATTENDANT", "ACCOUNTS_FINANCE_OFFICER")
                         .requestMatchers(HttpMethod.GET, "/api/fuel", "/api/fuel/summary").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER", "FUEL_ATTENDANT", "ACCOUNTS_FINANCE_OFFICER")
                         .requestMatchers(HttpMethod.GET, "/api/fuel", "/api/fuel/**", "/api/tanks", "/api/tanks/**", "/api/pumps", "/api/pumps/**").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER", "FUEL_ATTENDANT")
                         .requestMatchers(HttpMethod.POST, "/api/fuel/sell").hasAnyAuthority("FUEL_ATTENDANT", "FUEL_STATION_SUPERVISOR", "SUPER_ADMIN")
@@ -160,7 +165,24 @@ public class SecurityConfig {
                         // Onboarding managers (fuel supervisor / inventory manager) work here too;
                         // per-category rules are enforced in SupplierService.
                         .requestMatchers("/api/suppliers", "/api/suppliers/**").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER", "FUEL_STATION_SUPERVISOR", "INVENTORY_MANAGER")
-                        .requestMatchers("/api/payments", "/api/payments/**").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
+
+                        // 9d. CUSTOMER BILLING — a customer sees/pays only their own bills
+                        // (ownership checked in InvoiceService); finance collects payments.
+                        .requestMatchers(HttpMethod.GET, "/api/invoices/my").hasAuthority("CUSTOMER")
+                        .requestMatchers(HttpMethod.POST, "/api/invoices/*/pay-online").hasAuthority("CUSTOMER")
+                        .requestMatchers(HttpMethod.POST, "/api/invoices/*/payments").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/invoices", "/api/invoices/**").hasAnyAuthority(
+                                "CUSTOMER", "ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER",
+                                "SERVICE_CENTER_MANAGER", "INVENTORY_MANAGER", "CUSTOMER_RELATIONS_OFFICER")
+                        .requestMatchers("/api/invoices", "/api/invoices/**").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
+
+                        // 9f. WARRANTY CLAIMS — finance and the inventory manager handle them.
+                        .requestMatchers(HttpMethod.GET, "/api/warranty/**").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "INVENTORY_MANAGER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
+                        .requestMatchers("/api/warranty/**").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "INVENTORY_MANAGER", "SUPER_ADMIN")
+
+                        // 9e. FINANCE CONTROLS — expense log, day-close reconciliation, risk alerts.
+                        .requestMatchers(HttpMethod.GET, "/api/expenses", "/api/expenses/**", "/api/finance/**").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
+                        .requestMatchers("/api/expenses", "/api/expenses/**", "/api/finance/**").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
 
                         // 10. CUSTOMER PROFILES
                         // 10b. LOYALTY & MEMBERSHIP — CRM staff manage, owner reads, a customer sees own ledger.

@@ -41,6 +41,11 @@ public class FuelSale {
     @Column(nullable = true)
     private LocalDateTime saleDate;
 
+    // Optional: the vehicle that was filled. Links the sale to a registered
+    // customer so they can see it and download the receipt from their portal.
+    @Column(nullable = true, length = 20)
+    private String vehicleRegNo;
+
     // NEW: Strict Enterprise Accountability
     // The attendant whose shift (and cash drawer) this sale belongs to.
     @Column(nullable = true)

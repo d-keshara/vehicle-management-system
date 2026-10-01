@@ -35,7 +35,7 @@ public class ServiceBookingService {
     @Autowired private SparePartService sparePartService;
     @Autowired private AuditLogService auditLogService;
     @Autowired private PricingRuleRepository pricingRuleRepository;
-    @Autowired private LoyaltyService loyaltyService;
+    @Autowired private InvoiceService invoiceService;
     @Autowired private CustomerProfileService customerProfileService;
     @Autowired private CustomerProfileRepository customerProfileRepository;
     @Autowired private UserAccountRepository userAccountRepository;
@@ -366,28 +366,12 @@ public class ServiceBookingService {
         ServiceBooking completed = serviceBookingRepository.save(booking);
         record(completed, "COMPLETED", from, ServiceBooking.COMPLETED, "Net total Rs." + String.format("%.2f", finalNetTotal));
         auditLogService.logAction("JOB_COMPLETED", "Completed " + ref(completed) + " for " + booking.getVehicleRegNo() + ". Net Total: Rs." + String.format("%.2f", finalNetTotal));
+        // The bill: payment (and marking the job PAID, loyalty points) happens in InvoiceService.
+        invoiceService.ensureInvoiceForBooking(completed);
         notifyCustomer(completed, "Your vehicle is ready for pickup",
-                "Good news — the work on your vehicle is complete and it's ready to collect.", completed.getTechnicianNotes());
+                "Good news — the work on your vehicle is complete and it's ready to collect. You can pay at the counter or online from My Garage.",
+                completed.getTechnicianNotes());
         return completed;
-    }
-
-    @Transactional
-    public ServiceBooking settlePayment(Long bookingId) {
-        ServiceBooking booking = find(bookingId);
-        if (!ServiceBooking.COMPLETED.equals(booking.getStatus())) {
-            throw bad("Only COMPLETED jobs can be billed.");
-        }
-
-        booking.setStatus(ServiceBooking.PAID);
-        ServiceBooking savedBooking = serviceBookingRepository.save(booking);
-        record(savedBooking, "PAID", ServiceBooking.COMPLETED, ServiceBooking.PAID, null);
-
-        auditLogService.logAction("PAYMENT_COLLECTED",
-                "Invoice settled for " + ref(booking) + " (" + booking.getVehicleRegNo() + "). " +
-                        "Amount Collected: Rs." + booking.getNetTotal() + " by " + auth().getName());
-
-        loyaltyService.awardServicePoints(savedBooking);
-        return savedBooking;
     }
 
     // Customers: their own pending/confirmed booking, up to the cut-off.

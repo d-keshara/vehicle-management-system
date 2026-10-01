@@ -76,6 +76,10 @@ public class LoyaltySettingsService {
         if (!(silver < gold && gold < platinum)) {
             throw new IllegalArgumentException("Thresholds must increase: Silver < Gold < Platinum.");
         }
+        double pointValue = changes.getPointValue();
+        if (pointValue < 0.01 || pointValue > 1000) {
+            throw new IllegalArgumentException("A point must be worth between Rs. 0.01 and Rs. 1,000 when redeemed.");
+        }
 
         LoyaltySettings s = get();
         String before = describe(s);
@@ -93,6 +97,7 @@ public class LoyaltySettingsService {
         s.setSilverPoints(silver);
         s.setGoldPoints(gold);
         s.setPlatinumPoints(platinum);
+        s.setPointValue(Math.round(pointValue * 100) / 100.0);
         s.setUpdatedBy(SecurityContextHolder.getContext().getAuthentication().getName());
         s.setUpdatedAt(LocalDateTime.now());
         LoyaltySettings saved = settingsRepository.save(s);
@@ -114,6 +119,7 @@ public class LoyaltySettingsService {
 
     private static String describe(LoyaltySettings s) {
         return "Rs." + s.getRupeesPerPoint() + "/pt, Silver " + s.getSilverPoints()
-                + ", Gold " + s.getGoldPoints() + ", Platinum " + s.getPlatinumPoints();
+                + ", Gold " + s.getGoldPoints() + ", Platinum " + s.getPlatinumPoints()
+                + ", 1pt = Rs." + s.getPointValue() + " when redeemed";
     }
 }

@@ -31,6 +31,15 @@ public class LoyaltySettings {
     @Column(nullable = false)
     private int platinumPoints;
 
+    // Rupees one point is worth when redeemed at payment. Nullable so the
+    // existing settings row migrates; treated as Rs. 1.00 until set.
+    @Column(nullable = true)
+    private Double pointValue;
+
+    public double getPointValue() {
+        return pointValue == null || pointValue <= 0 ? 1.0 : pointValue;
+    }
+
     private String updatedBy;
 
     private LocalDateTime updatedAt;

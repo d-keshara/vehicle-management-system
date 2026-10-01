@@ -139,12 +139,6 @@ public class ServiceBookingController {
         return run(() -> serviceBookingService.completeService(id, request.getPartsUsed(), request.getTechnicianNotes(), request.getLaborCharge()));
     }
 
-    @PutMapping("/{id}/pay")
-    @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
-    public ResponseEntity<?> settlePayment(@PathVariable Long id) {
-        return run(() -> serviceBookingService.settlePayment(id));
-    }
-
     @PutMapping("/{id}/cancel")
     @PreAuthorize("hasAnyAuthority('CUSTOMER', 'CUSTOMER_RELATIONS_OFFICER', " + MANAGERS + ")")
     public ResponseEntity<?> cancel(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {

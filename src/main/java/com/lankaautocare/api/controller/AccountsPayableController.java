@@ -1,10 +1,8 @@
 package com.lankaautocare.api.controller;
 
 import com.lankaautocare.api.entity.AccountsPayable;
-import com.lankaautocare.api.entity.DebtLedger;
 import com.lankaautocare.api.entity.PaymentRecord;
 import com.lankaautocare.api.repository.AccountsPayableRepository;
-import com.lankaautocare.api.repository.DebtLedgerRepository;
 import com.lankaautocare.api.service.SupplierService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -14,7 +12,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
-import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -26,9 +23,6 @@ public class AccountsPayableController {
 
     @Autowired
     private AccountsPayableRepository accountsPayableRepository;
-
-    @Autowired
-    private DebtLedgerRepository debtLedgerRepository;
 
     @Autowired
     private SupplierService supplierService;
@@ -58,7 +52,6 @@ public class AccountsPayableController {
             return ResponseEntity.badRequest().body(e.getMessage());
         }
         AccountsPayable savedInvoice = accountsPayableRepository.save(invoice);
-        syncDebtLedgerOnNewInvoice(savedInvoice);
         return ResponseEntity.ok(savedInvoice);
     }
 
@@ -117,7 +110,6 @@ public class AccountsPayableController {
             invoice.getPaymentHistory().add(record);
 
             AccountsPayable updatedInvoice = accountsPayableRepository.save(invoice);
-            syncDebtLedgerOnPayment(invoice.getSupplierName(), paymentAmount);
 
             return ResponseEntity.ok(updatedInvoice);
         }
@@ -141,48 +133,9 @@ public class AccountsPayableController {
                 );
             }
 
-            if (remainingBalance > 0) {
-                syncDebtLedgerOnPayment(invoice.getSupplierName(), remainingBalance);
-            }
-
             accountsPayableRepository.deleteById(id);
             return ResponseEntity.ok().body("Invoice successfully voided and removed from ledger.");
         }
         return ResponseEntity.badRequest().body("Error: Invoice not found.");
-    }
-
-    // --- OPTIMIZED SYNCHRONIZATION HELPERS ---
-
-    private void syncDebtLedgerOnNewInvoice(AccountsPayable invoice) {
-        DebtLedger supplierLedger = debtLedgerRepository.findBySupplierID(invoice.getSupplierName())
-                .orElse(new DebtLedger());
-
-        if (supplierLedger.getDebtID() == null) {
-            supplierLedger.setSupplierID(invoice.getSupplierName());
-            supplierLedger.setTotalAmount(BigDecimal.ZERO);
-            supplierLedger.setBalance(BigDecimal.ZERO);
-            supplierLedger.setDueDate(LocalDateTime.now().plusDays(30));
-        }
-
-        BigDecimal invoiceAmt = BigDecimal.valueOf(invoice.getTotalInvoiceAmount());
-        supplierLedger.setTotalAmount(supplierLedger.getTotalAmount().add(invoiceAmt));
-        supplierLedger.setBalance(supplierLedger.getBalance().add(invoiceAmt));
-
-        debtLedgerRepository.save(supplierLedger);
-    }
-
-    private void syncDebtLedgerOnPayment(String supplierName, Double paymentAmount) {
-        debtLedgerRepository.findBySupplierID(supplierName).ifPresent(ledger -> {
-            BigDecimal payment = BigDecimal.valueOf(paymentAmount);
-            BigDecimal newBalance = ledger.getBalance().subtract(payment);
-
-            // ENTERPRISE DB CLEANUP: Delete the master ledger row if the debt is completely settled or reversed
-            if (newBalance.compareTo(BigDecimal.ZERO) <= 0) {
-                debtLedgerRepository.delete(ledger);
-            } else {
-                ledger.setBalance(newBalance);
-                debtLedgerRepository.save(ledger);
-            }
-        });
     }
 }

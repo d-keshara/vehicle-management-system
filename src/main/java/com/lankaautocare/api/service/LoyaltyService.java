@@ -37,18 +37,53 @@ public class LoyaltyService {
     // (0 when already credited, too small, or not matched to a customer).
     @Transactional
     public int awardServicePoints(ServiceBooking booking) {
+        return awardServicePoints(booking, booking.getNetTotal());
+    }
+
+    // eligibleAmount = what the customer paid in money (points spent don't earn points).
+    @Transactional
+    public int awardServicePoints(ServiceBooking booking, Double eligibleAmount) {
         // Earn rate set by the CRO (loyalty_settings); applies at the time the bill is paid.
         int rupeesPerPoint = settingsService.rupeesPerPoint();
-        if (booking.getBookingID() == null || booking.getNetTotal() == null || rupeesPerPoint <= 0) return 0;
+        if (booking.getBookingID() == null || eligibleAmount == null || rupeesPerPoint <= 0) return 0;
         if (transactionRepository.existsByBookingIdAndType(booking.getBookingID(), LoyaltyTransaction.EARNED)) return 0;
 
         Optional<CustomerProfile> profile = matchCustomer(booking);
-        int points = (int) Math.floor(booking.getNetTotal() / rupeesPerPoint);
+        int points = (int) Math.floor(eligibleAmount / rupeesPerPoint);
         if (profile.isEmpty() || points <= 0) return 0;
 
         apply(profile.get(), LoyaltyTransaction.EARNED, points, booking.getBookingID(),
-                "Paid service bill for Job #" + booking.getBookingID() + " (Rs. " + String.format("%.2f", booking.getNetTotal()) + ")");
+                "Paid service bill for Job #" + booking.getBookingID() + " (Rs. " + String.format("%.2f", eligibleAmount) + ")");
         return points;
+    }
+
+    // --- Redeeming ------------------------------------------------------------------
+
+    public double pointValue() {
+        return settingsService.get().getPointValue();
+    }
+
+    // Spend points against a bill. Only the available balance goes down — lifetime
+    // points (which decide the tier) are untouched, so redeeming never costs a tier.
+    @Transactional
+    public void redeem(CustomerProfile profile, int points, String reference) {
+        if (points <= 0) throw new IllegalArgumentException("Enter the number of points to redeem.");
+        if (points > profile.getLoyaltyPoints()) {
+            throw new IllegalArgumentException(profile.getName() + " only has " + profile.getLoyaltyPoints() + " points.");
+        }
+        profile.setLoyaltyPoints(profile.getLoyaltyPoints() - points);
+        customerProfileRepository.save(profile);
+
+        LoyaltyTransaction tx = new LoyaltyTransaction();
+        tx.setCustomer(profile);
+        tx.setType(LoyaltyTransaction.REDEEMED);
+        tx.setPoints(-points);
+        tx.setBalanceAfter(profile.getLoyaltyPoints());
+        tx.setReason("Redeemed against " + reference);
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        tx.setPerformedBy(auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getName()) ? auth.getName() : "SYSTEM_AUTO");
+        transactionRepository.save(tx);
+        auditLogService.logAction("LOYALTY_REDEEMED", profile.getName() + " redeemed " + points + " points against " + reference);
     }
 
     // Credits paid bookings from before the points ledger existed (or that were

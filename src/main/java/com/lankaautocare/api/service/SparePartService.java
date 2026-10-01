@@ -28,7 +28,6 @@ public class SparePartService {
     @Autowired private StockMovementRepository movementRepository;
     @Autowired private SupplyRequestRepository supplyRequestRepository;
     @Autowired private AccountsPayableRepository accountsPayableRepository;
-    @Autowired private DebtLedgerRepository debtLedgerRepository;
     @Autowired private UserAccountRepository userAccountRepository;
     @Autowired private EmailService emailService;
     @Autowired private AuditLogService auditLogService;
@@ -70,7 +69,7 @@ public class SparePartService {
         return saved;
     }
 
-    // --- ENTERPRISE FIX: Unified Inventory & Debt Synchronization ---
+    // New part bought with stock: shelve it and raise the supplier's bill for Finance.
     @Transactional
     public SparePart processSupplierDelivery(SparePart part, Supplier supplier, Double totalBatchCost, LocalDate invoiceDueDate) {
         String supplierName = supplier.getCompanyName();
@@ -87,22 +86,6 @@ public class SparePartService {
         invoice.setStatus("UNPAID");
         invoice.setDueDate(invoiceDueDate);
         accountsPayableRepository.save(invoice);
-
-        // 3. Automatically sync the Master Debt Ledger
-        DebtLedger supplierLedger = debtLedgerRepository.findBySupplierID(supplierName)
-                .orElse(new DebtLedger());
-
-        if (supplierLedger.getDebtID() == null) {
-            supplierLedger.setSupplierID(supplierName);
-            supplierLedger.setTotalAmount(BigDecimal.ZERO);
-            supplierLedger.setBalance(BigDecimal.ZERO);
-            supplierLedger.setDueDate(LocalDateTime.now().plusDays(30));
-        }
-
-        BigDecimal invoiceAmt = BigDecimal.valueOf(totalBatchCost);
-        supplierLedger.setTotalAmount(supplierLedger.getTotalAmount().add(invoiceAmt));
-        supplierLedger.setBalance(supplierLedger.getBalance().add(invoiceAmt));
-        debtLedgerRepository.save(supplierLedger);
 
         return savedPart;
     }
@@ -128,6 +111,10 @@ public class SparePartService {
         part.setUnitPrice(changes.getUnitPrice());
         part.setMinimumStockLevel(changes.getMinimumStockLevel());
         part.setReorderQuantity(changes.getReorderQuantity() != null && changes.getReorderQuantity() > 0 ? changes.getReorderQuantity() : null);
+        if (changes.getWarrantyMonths() != null && (changes.getWarrantyMonths() < 0 || changes.getWarrantyMonths() > 120)) {
+            throw new IllegalArgumentException("Warranty must be between 0 and 120 months.");
+        }
+        part.setWarrantyMonths(changes.getWarrantyMonths());
         return sparePartRepository.save(part);
     }
 

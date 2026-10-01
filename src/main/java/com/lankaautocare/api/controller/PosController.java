@@ -8,7 +8,11 @@ import com.lankaautocare.api.entity.StockMovement;
 import com.lankaautocare.api.repository.PricingRuleRepository;
 import com.lankaautocare.api.repository.RetailTransactionRepository;
 import com.lankaautocare.api.service.AuditLogService;
+import com.lankaautocare.api.service.InvoiceService;
 import com.lankaautocare.api.service.SparePartService;
+import org.springframework.web.server.ResponseStatusException;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +34,9 @@ public class PosController {
 
     @Autowired
     private AuditLogService auditLogService;
+
+    @Autowired
+    private InvoiceService invoiceService;
 
     @Autowired
     private PricingRuleRepository pricingRuleRepository; // NEW: Injected Pricing Engine
@@ -124,9 +131,21 @@ public class PosController {
             return ResponseEntity.badRequest().body(e.getMessage());
         }
 
+        // 5. Invoice + payment with a receipt number (cash tendered/change, card, transfer).
+        Map<String, Object> billing;
+        try {
+            billing = invoiceService.recordPosSale(savedTransaction, request.getPaymentMethod(), request.getAmountTendered(), request.getPaymentReference());
+        } catch (ResponseStatusException e) {
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            return ResponseEntity.status(e.getStatusCode()).body(e.getReason());
+        }
+
         // AUDIT EVENT
         auditLogService.logAction("POS_CHECKOUT", "Processed retail checkout for Net Rs. " + finalNetTotal + ". Customer: " + transaction.getCustomerName());
 
-        return ResponseEntity.ok(savedTransaction);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("transaction", savedTransaction);
+        out.putAll(billing);
+        return ResponseEntity.ok(out);
     }
 }
