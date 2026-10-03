@@ -13,6 +13,8 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.beans.factory.annotation.Value;
+import java.util.List;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -87,6 +89,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, "/api/pumps/handovers/*/approve", "/api/pumps/handovers/*/reject").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
                         // The sales ledger, tank levels and dip history are also read by Finance.
                         .requestMatchers(HttpMethod.GET, "/api/tanks", "/api/tanks/dips", "/api/tanks/price-history").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER", "FUEL_ATTENDANT", "ACCOUNTS_FINANCE_OFFICER")
+                        // Fuel passes: customers hold their own; attendants scan; the supervisor issues and suspends.
+                        .requestMatchers("/api/fuel-pass/my").hasAuthority("CUSTOMER")
+                        .requestMatchers(HttpMethod.GET, "/api/fuel-pass/settings").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/fuel-pass/lookup").hasAnyAuthority("FUEL_ATTENDANT", "FUEL_STATION_SUPERVISOR", "SUPER_ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/fuel-pass").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
+                        .requestMatchers("/api/fuel-pass", "/api/fuel-pass/**").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPER_ADMIN")
                         // Fuel receipts: a customer sees only purchases for their own vehicle (checked in FuelSaleService).
                         .requestMatchers(HttpMethod.GET, "/api/fuel/my").hasAuthority("CUSTOMER")
                         .requestMatchers(HttpMethod.GET, "/api/fuel/*/receipt").hasAnyAuthority("CUSTOMER", "FUEL_STATION_SUPERVISOR", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER", "FUEL_ATTENDANT", "ACCOUNTS_FINANCE_OFFICER")
@@ -210,10 +218,15 @@ public class SecurityConfig {
         return http.build();
     }
 
+    // Sites allowed to call this API from a browser.
+    @Value("${autocare.cors.allowed-origins:http://localhost:3000,https://*.trycloudflare.com}")
+    private List<String> allowedOrigins;
+
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(Arrays.asList("http://localhost:3000"));
+        // Patterns, so a temporary tunnel link (a new subdomain each time) is covered.
+        configuration.setAllowedOriginPatterns(allowedOrigins);
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList("Authorization", "Cache-Control", "Content-Type"));
         configuration.setAllowCredentials(true);

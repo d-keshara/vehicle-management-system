@@ -22,7 +22,8 @@ public class FuelSaleController {
     // Only these fields are accepted from the client. Binding the
     // FuelSale entity directly let a caller send an existing saleId and
     // overwrite that record, or set its own attendant/total.
-    public record SellRequest(String fuelType, Integer pumpNumber, Double litersPumped, String paymentMethod, String vehicleRegNo) {}
+    public record SellRequest(String fuelType, Integer pumpNumber, Double litersPumped, String paymentMethod, String vehicleRegNo, String fuelPassCode,
+                              Boolean nationalConfirmed, String nationalReference) {}
     public record VoidRequest(String reason) {}
 
     // ATTENDANTS CAN SELL (pump is taken from their open shift)
@@ -31,7 +32,8 @@ public class FuelSaleController {
     public ResponseEntity<?> recordSale(@RequestBody SellRequest request) {
         try {
             FuelSale completedSale = fuelSaleService.processFuelSale(
-                    request.fuelType(), request.pumpNumber(), request.litersPumped(), request.paymentMethod(), request.vehicleRegNo());
+                    request.fuelType(), request.pumpNumber(), request.litersPumped(), request.paymentMethod(), request.vehicleRegNo(), request.fuelPassCode(),
+                    Boolean.TRUE.equals(request.nationalConfirmed()), request.nationalReference());
             return ResponseEntity.ok(completedSale);
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().body(e.getMessage());

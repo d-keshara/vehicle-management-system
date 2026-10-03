@@ -1,6 +1,9 @@
 package com.lankaautocare.api.service;
 
 import com.lankaautocare.api.entity.FuelSale;
+import com.lankaautocare.api.service.quota.FuelQuotaProvider.QuotaClearance;
+import com.lankaautocare.api.service.quota.FuelQuotaProvider.QuotaRequest;
+import com.lankaautocare.api.service.quota.FuelQuotaService;
 import com.lankaautocare.api.entity.FuelTank;
 import com.lankaautocare.api.entity.PumpAssignment;
 import com.lankaautocare.api.repository.FuelSaleRepository;
@@ -45,6 +48,9 @@ public class FuelSaleService {
 
     @Autowired
     private FuelReceiptPdfService fuelReceiptPdfService;
+
+    @Autowired
+    private FuelQuotaService fuelQuotaService;
 
     // Sanity cap on a single pump transaction — well above any real vehicle
     // tank, low enough to catch a slipped decimal point.
@@ -97,9 +103,21 @@ public class FuelSaleService {
         return summary;
     }
 
-    // vehicleRegNo is optional: when given, the sale shows up in that customer's portal.
+    // Kept for callers that don't deal with the National Fuel Pass.
     @Transactional
-    public FuelSale processFuelSale(String fuelType, Integer requestedPump, Double litersPumped, String paymentMethod, String vehicleRegNo) {
+    public FuelSale processFuelSale(String fuelType, Integer requestedPump, Double litersPumped, String paymentMethod, String vehicleRegNo, String fuelPassCode) {
+        return processFuelSale(fuelType, requestedPump, litersPumped, paymentMethod, vehicleRegNo, fuelPassCode, false, null);
+    }
+
+    // The sale needs a quota clearance (see FuelQuotaService), from one of:
+    //  - fuelPassCode: our own pass QR, scanned at the pump. The litres must fit in its
+    //    remaining week and the vehicle number is taken from the pass.
+    //  - nationalConfirmed: the attendant deducted the litres in the official National
+    //    Fuel Pass app; vehicleRegNo and the optional nationalReference are recorded.
+    // With neither (and quota not required) vehicleRegNo is just an optional note.
+    @Transactional
+    public FuelSale processFuelSale(String fuelType, Integer requestedPump, Double litersPumped, String paymentMethod, String vehicleRegNo,
+                                    String fuelPassCode, boolean nationalConfirmed, String nationalReference) {
         String vehicle = vehicleRegNo == null || vehicleRegNo.isBlank() ? null : vehicleRegNo.trim().toUpperCase();
         if (vehicle != null && !vehicle.matches("[A-Z0-9 -]{3,15}"))
             throw new RuntimeException("Vehicle number looks wrong — use letters, digits and dashes (e.g. CAB-4521).");
@@ -112,6 +130,14 @@ public class FuelSaleService {
             throw new RuntimeException("Liters pumped must be greater than zero.");
         if (litersPumped > maxLitersPerSale)
             throw new RuntimeException("A single sale can't exceed " + maxLitersPerSale + "L. Check the amount entered.");
+
+        QuotaClearance quota;
+        try {
+            quota = fuelQuotaService.authorise(new QuotaRequest(fuelPassCode, vehicle, litersPumped, nationalConfirmed, nationalReference));
+        } catch (org.springframework.web.server.ResponseStatusException e) {
+            throw new RuntimeException(e.getReason());
+        }
+        if (quota != null) vehicle = quota.vehicleRegNo();
 
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         String currentUsername = auth.getName();
@@ -165,6 +191,11 @@ public class FuelSaleService {
         sale.setUnitPrice(unitPrice);
         sale.setPaymentMethod(method);
         sale.setVehicleRegNo(vehicle);
+        if (quota != null) {
+            sale.setFuelPassId(quota.fuelPassId());
+            sale.setQuotaSource(quota.source());
+            sale.setQuotaReference(quota.reference());
+        }
         sale.setShiftId(shift.getId());
         sale.setAttendantName(shift.getAttendantUsername());
         sale.setRecordedBy(currentUsername);

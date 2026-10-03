@@ -46,6 +46,19 @@ public class FuelSale {
     @Column(nullable = true, length = 20)
     private String vehicleRegNo;
 
+    // The fuel pass scanned for this sale; its litres count against that pass's weekly quota.
+    @Column(nullable = true)
+    private Long fuelPassId;
+
+    // Which quota authority cleared this sale: LOCAL_PASS (our QR pass, checked here) or
+    // NATIONAL_FUEL_PASS (deducted by the attendant in the official app — attested, not checked).
+    @Column(nullable = true, length = 30)
+    private String quotaSource;
+
+    // The official app's reference for the deduction, when the attendant noted one.
+    @Column(nullable = true, length = 40)
+    private String quotaReference;
+
     // NEW: Strict Enterprise Accountability
     // The attendant whose shift (and cash drawer) this sale belongs to.
     @Column(nullable = true)

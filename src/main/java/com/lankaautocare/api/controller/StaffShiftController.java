@@ -19,7 +19,6 @@ import java.util.function.Supplier;
 // that staff only touch their own shifts/leave, is enforced in RosterService.
 @RestController
 @RequestMapping("/api/roster")
-@CrossOrigin(origins = "http://localhost:3000") // Locked to your Next.js frontend
 public class StaffShiftController {
 
     // Every rostered role (plus admins/owner who oversee the roster).

@@ -23,7 +23,6 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/pos")
-@CrossOrigin(origins = "http://localhost:3000")
 public class PosController {
 
     @Autowired

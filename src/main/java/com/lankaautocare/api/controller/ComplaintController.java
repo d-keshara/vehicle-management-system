@@ -13,7 +13,6 @@ import java.util.function.Supplier;
 
 @RestController
 @RequestMapping("/api/complaints")
-@CrossOrigin(origins = "http://localhost:3000")
 public class ComplaintController {
 
     // Staff who work the ticket queue: the CRO desk plus the departments that

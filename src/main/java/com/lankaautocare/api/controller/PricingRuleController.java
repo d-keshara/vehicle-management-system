@@ -12,7 +12,6 @@ import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/pricing-rules")
-@CrossOrigin(origins = "*")
 public class PricingRuleController {
 
     @Autowired
