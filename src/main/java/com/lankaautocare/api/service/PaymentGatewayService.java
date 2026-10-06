@@ -36,8 +36,8 @@ public class PaymentGatewayService {
 
     public record CheckoutRequest(Double amount, Integer pointsToRedeem) {}
 
-    public record PayRequest(String method, String cardNumber, String expiry, String cvc, String cardholderName,
-                             String bankCode, String accountNumber, String accountHolder,
+    public record PayRequest(String method, String cardType, String cardNumber, String expiry, String cvc, String cardholderName,
+                             String bankCode, String accountType, String accountNumber, String accountHolder,
                              String walletProvider, String mobileNumber, String otp) {}
 
     // Start a checkout for the signed-in customer's bill. When loyalty points
@@ -91,8 +91,8 @@ public class PaymentGatewayService {
         try {
             String method = req.method() == null ? "" : req.method().trim().toUpperCase();
             result = switch (method) {
-                case SimulatedGateway.CARD -> SimulatedGateway.charge(req.cardNumber(), req.expiry(), req.cvc(), req.cardholderName());
-                case SimulatedGateway.BANK -> SimulatedGateway.bank(req.bankCode(), req.accountNumber(), req.accountHolder());
+                case SimulatedGateway.CARD -> SimulatedGateway.charge(req.cardType(), req.cardNumber(), req.expiry(), req.cvc(), req.cardholderName());
+                case SimulatedGateway.BANK -> SimulatedGateway.bank(req.bankCode(), req.accountType(), req.accountNumber(), req.accountHolder());
                 case SimulatedGateway.WALLET -> SimulatedGateway.wallet(req.walletProvider(), req.mobileNumber(), req.otp());
                 default -> throw bad("Choose how you want to pay.");
             };

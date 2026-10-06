@@ -51,6 +51,12 @@ public class ServiceBookingController {
         return run(() -> serviceBookingService.createBooking(request));
     }
 
+    @GetMapping("/vehicle-owner")
+    @PreAuthorize("hasAnyAuthority('CUSTOMER_RELATIONS_OFFICER', " + MANAGERS + ")")
+    public ResponseEntity<?> vehicleOwner(@RequestParam String vehicleRegNo) {
+        return run(() -> serviceBookingService.vehicleOwner(vehicleRegNo));
+    }
+
     @GetMapping("/availability")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> availability(@RequestParam String date, @RequestParam Long packageId) {

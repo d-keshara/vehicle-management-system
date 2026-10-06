@@ -2,6 +2,7 @@ package com.lankaautocare.api.service;
 
 import com.lankaautocare.api.entity.Complaint;
 import com.lankaautocare.api.entity.ComplaintEvent;
+import com.lankaautocare.api.entity.ComplaintSuggestion;
 import com.lankaautocare.api.entity.CustomerProfile;
 import com.lankaautocare.api.entity.UserAccount;
 import com.lankaautocare.api.repository.ComplaintEventRepository;
@@ -59,6 +60,7 @@ public class ComplaintService {
     @Autowired private CustomerProfileService customerProfileService;
     @Autowired private EmailService emailService;
     @Autowired private AuditLogService auditLogService;
+    @Autowired private ComplaintTriageService complaintTriageService;
 
     // Resolution targets per priority, in hours from when the ticket was raised
     // (or last escalated).
@@ -66,6 +68,11 @@ public class ComplaintService {
     @Value("${autocare.crm.sla-hours.high:24}") private int slaHigh;
     @Value("${autocare.crm.sla-hours.medium:72}") private int slaMedium;
     @Value("${autocare.crm.sla-hours.low:168}") private int slaLow;
+
+    // The desk a category routes to; GENERAL goes to Customer Relations for triage.
+    static String deskForCategory(String category) {
+        return DESK_BY_CATEGORY.getOrDefault(category, CRO_DESK);
+    }
 
     public static String ref(Complaint c) {
         return "TKT-" + String.format("%05d", c.getTicketId());
@@ -110,6 +117,7 @@ public class ComplaintService {
         record(saved, "SUBMITTED", null, saved.getStatus(),
                 desk != null ? "Auto-routed to " + desk : "Awaiting triage by Customer Relations", false);
         auditLogService.logAction("TICKET_SUBMITTED", "New ticket " + ref(saved) + " for " + customer.getName() + " (Category: " + category + ")");
+        complaintTriageService.queue(saved.getTicketId()); // AI suggestion, in the background
 
         notifyCustomer(saved, "We've received your support request",
                 "Thank you for contacting us. Your ticket has been logged and "
@@ -149,6 +157,22 @@ public class ComplaintService {
         }
         requireHandler(auth, ticket);
         return events;
+    }
+
+    // --- AI suggestions (staff only) ----------------------------------------------
+
+    // Suggestions for the tickets this user may see.
+    public List<ComplaintSuggestion> suggestionsForCurrentUser() {
+        return complaintTriageService.forTickets(listForCurrentUser().stream().map(Complaint::getTicketId).toList());
+    }
+
+    // Asks the AI again, e.g. for a ticket raised while it was switched off.
+    @Transactional
+    public ComplaintSuggestion requestSuggestion(Long ticketId) {
+        Complaint ticket = find(ticketId);
+        requireHandler(auth(), ticket);
+        if (Complaint.RESOLVED.equals(ticket.getStatus())) throw bad("This ticket is already resolved.");
+        return complaintTriageService.queue(ticketId);
     }
 
     // --- Lifecycle actions -------------------------------------------------------
@@ -245,6 +269,7 @@ public class ComplaintService {
     public void delete(Long ticketId) {
         Complaint ticket = find(ticketId);
         eventRepository.deleteByTicketId(ticketId);
+        complaintTriageService.deleteFor(ticketId);
         complaintRepository.delete(ticket);
         auditLogService.logAction("TICKET_DELETED", "Deleted " + ref(ticket) + " belonging to: " + ticket.getCustomer().getName());
     }

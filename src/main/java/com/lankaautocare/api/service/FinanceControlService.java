@@ -1,6 +1,7 @@
 package com.lankaautocare.api.service;
 
 import com.lankaautocare.api.util.Money;
+import com.lankaautocare.api.service.insight.AttendantAnomalyService;
 import com.lankaautocare.api.entity.CustomerInvoice;
 import com.lankaautocare.api.entity.DayClose;
 import com.lankaautocare.api.entity.Expense;
@@ -44,6 +45,7 @@ public class FinanceControlService {
     @Autowired private DayCloseRepository dayCloseRepository;
     @Autowired private ReceivablesService receivablesService;
     @Autowired private AuditLogService auditLogService;
+    @Autowired private AttendantAnomalyService attendantAnomalyService;
 
     // A difference up to this many rupees is treated as balanced (coin rounding).
     @Value("${autocare.finance.variance-tolerance:100}")
@@ -152,7 +154,7 @@ public class FinanceControlService {
                 if (overdue.signum() > 0) {
                     alerts.add(alert("HIGH", "INSTALLMENT_OVERDUE", "Repayment instalment overdue",
                             inv.getInvoiceNumber() + " (" + inv.getCustomerName() + ") has missed " + plan.get("overdueCount")
-                                    + " instalment(s) — Rs. " + fmt(overdue) + " overdue.", "/billing"));
+                                    + " instalment(s) — Rs. " + fmt(overdue) + " overdue.", receivablesLink(inv)));
                 }
                 continue;
             }
@@ -160,7 +162,7 @@ public class FinanceControlService {
             if (age > 30) {
                 alerts.add(alert(age > 60 ? "HIGH" : "MEDIUM", "INVOICE_AGED", "Invoice unpaid for " + age + " days",
                         inv.getInvoiceNumber() + " (" + inv.getCustomerName() + ") still owes Rs. " + fmt(inv.getBalanceDue())
-                                + " with no repayment plan.", "/billing"));
+                                + " with no repayment plan.", receivablesLink(inv)));
             }
         }
 
@@ -182,11 +184,11 @@ public class FinanceControlService {
                 alerts.add(alert(variance.signum() < 0 ? "HIGH" : "MEDIUM", "DAY_VARIANCE",
                         line[0] + (variance.signum() < 0 ? " short" : " over") + " on " + date,
                         "Rs. " + fmt(variance.abs()) + (variance.signum() < 0 ? " less" : " more") + " than the system recorded. Closed by "
-                                + close.getClosedBy() + (close.getNote() == null ? "." : ": \"" + close.getNote() + "\""), "/billing"));
+                                + close.getClosedBy() + (close.getNote() == null ? "." : ": \"" + close.getNote() + "\""), dayCloseLink(close.getBusinessDate())));
             }
             if (changedSince(close, expected(close.getBusinessDate(), recentPayments, recentExpenses))) {
                 alerts.add(alert("HIGH", "CHANGED_AFTER_CLOSE", "Books changed after " + date + " was closed",
-                        "A payment or cash expense dated " + date + " was recorded after the day close. Re-check and close the day again.", "/billing"));
+                        "A payment or cash expense dated " + date + " was recorded after the day close. Re-check and close the day again.", dayCloseLink(close.getBusinessDate())));
             }
         }
         for (int i = 1; i <= UNCLOSED_WINDOW_DAYS; i++) {
@@ -196,7 +198,7 @@ public class FinanceControlService {
             BigDecimal counter = exp.cashIn().add(exp.card()).add(exp.transfer());
             if (counter.signum() > 0) {
                 alerts.add(alert("MEDIUM", "DAY_NOT_CLOSED", day + " hasn't been reconciled",
-                        "Rs. " + fmt(counter) + " was taken at the counter but the day was never closed.", "/billing"));
+                        "Rs. " + fmt(counter) + " was taken at the counter but the day was never closed.", dayCloseLink(day)));
             }
         }
 
@@ -206,7 +208,8 @@ public class FinanceControlService {
             if (COUNTER_METHODS.contains(p.getMethod()) && (hour < openHour || hour >= closeHour)) {
                 alerts.add(alert("MEDIUM", "OFF_HOURS_PAYMENT", "Payment recorded outside business hours",
                         p.getReceiptNumber() + ": Rs. " + fmt(p.getAmount()) + " by " + p.getMethod().toLowerCase().replace('_', ' ')
-                                + " entered by " + p.getReceivedBy() + " at " + p.getPaidAt().toLocalDate() + " " + p.getPaidAt().toLocalTime().withNano(0) + ".", "/billing"));
+                                + " entered by " + p.getReceivedBy() + " at " + p.getPaidAt().toLocalDate() + " " + p.getPaidAt().toLocalTime().withNano(0) + ".",
+                        "/billing?tab=today&date=" + p.getPaidAt().toLocalDate() + "&focus=" + enc(p.getReceiptNumber())));
             }
         }
 
@@ -215,7 +218,7 @@ public class FinanceControlService {
         for (Expense e : live) {
             if (e.getAmount().doubleValue() >= largeExpense) {
                 alerts.add(alert("MEDIUM", "LARGE_EXPENSE", "Large expense " + e.getExpenseNumber(),
-                        "Rs. " + fmt(e.getAmount()) + " for " + e.getDescription() + " on " + e.getExpenseDate() + ", entered by " + e.getRecordedBy() + ".", "/expenses"));
+                        "Rs. " + fmt(e.getAmount()) + " for " + e.getDescription() + " on " + e.getExpenseDate() + ", entered by " + e.getRecordedBy() + ".", expensesLink(e.getExpenseDate(), e.getExpenseNumber())));
             }
         }
         Set<Long> reported = new HashSet<>();
@@ -231,10 +234,15 @@ public class FinanceControlService {
                     reported.add(b.getExpenseId());
                     alerts.add(alert("HIGH", "DUPLICATE_EXPENSE", "Possible duplicate expense",
                             b.getExpenseNumber() + " and " + a.getExpenseNumber() + " are both Rs. " + fmt(a.getAmount()) + " for "
-                                    + (samePayee ? a.getPayee() : a.getDescription()) + " within 3 days.", "/expenses"));
+                                    + (samePayee ? a.getPayee() : a.getDescription()) + " within 3 days.",
+                            expensesLink(a.getExpenseDate().isBefore(b.getExpenseDate()) ? a.getExpenseDate() : b.getExpenseDate(),
+                                    b.getExpenseNumber() + "," + a.getExpenseNumber())));
                 }
             }
         }
+
+        // 6. Attendants whose voids, cash shortages or unrecorded litres stand out from the others'.
+        alerts.addAll(attendantAnomalyService.alerts());
 
         alerts.sort(Comparator.comparingInt(a -> "HIGH".equals(a.get("severity")) ? 0 : 1));
         return alerts;
@@ -273,6 +281,25 @@ public class FinanceControlService {
 
     private boolean beyondTolerance(BigDecimal variance) {
         return variance.abs().doubleValue() > varianceTolerance;
+    }
+
+    // Each alert's Review link opens the exact item: the page, its tab and date, and
+    // focus= naming the row (or rows) to scroll to and highlight.
+    private static String receivablesLink(CustomerInvoice inv) {
+        return "/billing?tab=receivables&focus=" + enc(inv.getInvoiceNumber());
+    }
+
+    private static String dayCloseLink(LocalDate day) {
+        return "/billing?tab=today&date=" + day + "&focus=day-close";
+    }
+
+    // The expenses page lists the current month by default, so the link starts the list at the expense's date.
+    private static String expensesLink(LocalDate from, String expenseNumbers) {
+        return "/expenses?from=" + from + "&focus=" + enc(expenseNumbers);
+    }
+
+    private static String enc(String value) {
+        return java.net.URLEncoder.encode(value == null ? "" : value, java.nio.charset.StandardCharsets.UTF_8);
     }
 
     private static Map<String, Object> alert(String severity, String code, String title, String detail, String link) {

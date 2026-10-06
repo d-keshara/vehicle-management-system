@@ -198,6 +198,16 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/expenses", "/api/expenses/**", "/api/finance/**").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
                         .requestMatchers("/api/expenses", "/api/expenses/**", "/api/finance/**").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
 
+                        // 9h. INSIGHTS — stock run-out forecasts and attendant patterns, each for the people who act on it.
+                        .requestMatchers(HttpMethod.GET, "/api/insights/parts-forecast").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
+                        .requestMatchers(HttpMethod.GET, "/api/insights/fuel-forecast").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
+                        .requestMatchers(HttpMethod.GET, "/api/insights/attendants", "/api/insights/attendants/*/evidence").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
+                        .requestMatchers(HttpMethod.GET, "/api/insights/daily-brief").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "EXECUTIVE_OWNER", "SUPER_ADMIN", "SYSTEM_ADMIN")
+                        .requestMatchers("/api/insights/**").denyAll()
+
+                        // 9g. AI — status of the local AI features, for the admins and the owner.
+                        .requestMatchers("/api/ai/**").hasAnyAuthority("SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
+
                         // 10. CUSTOMER PROFILES
                         // 10b. LOYALTY & MEMBERSHIP — CRM staff manage, owner reads, a customer sees own ledger.
                         .requestMatchers(HttpMethod.GET, "/api/loyalty/my-transactions").hasAuthority("CUSTOMER")

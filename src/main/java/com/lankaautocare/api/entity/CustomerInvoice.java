@@ -44,6 +44,7 @@ public class CustomerInvoice {
     private String customerUsername;
     private String customerName;
     private String customerEmail;
+    private String customerPhone;
     private String vehicleRegNo;
 
     @Column(length = 200)

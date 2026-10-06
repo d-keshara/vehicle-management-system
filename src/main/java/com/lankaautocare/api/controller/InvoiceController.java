@@ -72,6 +72,13 @@ public class InvoiceController {
         return run(() -> receivablesService.setPlan(id, request));
     }
 
+    // Name / phone of a walk-in customer on their bill.
+    @PutMapping("/{id}/customer")
+    @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
+    public ResponseEntity<?> setCustomer(@PathVariable Long id, @RequestBody InvoiceService.CustomerDetails request) {
+        return run(() -> invoiceService.setWalkInCustomer(id, request));
+    }
+
     @DeleteMapping("/{id}/plan")
     @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
     public ResponseEntity<?> removePlan(@PathVariable Long id) {

@@ -6,6 +6,7 @@ import com.lankaautocare.api.repository.UserAccountRepository;
 import com.lankaautocare.api.security.JwtUtil;
 import com.lankaautocare.api.security.PasswordPolicy;
 import com.lankaautocare.api.security.RequestRateLimiter;
+import com.lankaautocare.api.security.SignupRules;
 import jakarta.servlet.http.HttpServletRequest;
 import com.lankaautocare.api.service.AuditLogService;
 import com.lankaautocare.api.service.PasswordResetService;
@@ -130,8 +131,29 @@ public class UserAccountController {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Invalid username or password");
     }
 
+    // Lets the sign-up form say "already taken" while the user is still typing.
+    @GetMapping("/availability")
+    public ResponseEntity<?> availability(@RequestParam(required = false) String username,
+                                          @RequestParam(required = false) String email,
+                                          HttpServletRequest http) {
+        if (!rateLimiter.allow("availability:" + http.getRemoteAddr(), 150, 15 * 60))
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body("Too many checks. Please wait a few minutes.");
+        Map<String, Object> result = new HashMap<>();
+        if (username != null) result.put("usernameTaken", userAccountRepository.existsByUsername(username));
+        if (email != null) result.put("emailTaken", userAccountRepository.existsByEmail(SignupRules.tidyEmail(email)));
+        return ResponseEntity.ok(result);
+    }
+
     @PostMapping("/register")
     public ResponseEntity<?> registerStaff(@RequestBody UserAccount userAccount) {
+        userAccount.setFullName(SignupRules.tidyName(userAccount.getFullName()));
+        userAccount.setEmail(SignupRules.tidyEmail(userAccount.getEmail()));
+        String problem = SignupRules.problemWithFullName(userAccount.getFullName());
+        if (problem == null) problem = SignupRules.problemWithEmail(userAccount.getEmail());
+        if (problem == null) problem = SignupRules.problemWithUsername(userAccount.getUsername());
+        if (problem == null) problem = PasswordPolicy.problemWith(userAccount.getPassword());
+        if (problem != null) return ResponseEntity.badRequest().body(problem);
+
         try {
             // This endpoint is public (permitAll), so nothing privileged may
             // come from the request body: it used to save whatever role was

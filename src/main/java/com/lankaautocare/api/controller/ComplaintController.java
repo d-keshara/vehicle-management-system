@@ -50,6 +50,19 @@ public class ComplaintController {
         return run(complaintService::listForCurrentUser);
     }
 
+    // AI suggestions for the tickets this user can see. Never sent to customers.
+    @GetMapping("/suggestions")
+    @PreAuthorize("hasAnyAuthority('EXECUTIVE_OWNER', " + HANDLERS + ")")
+    public ResponseEntity<?> getSuggestions() {
+        return run(complaintService::suggestionsForCurrentUser);
+    }
+
+    @PostMapping("/{ticketId}/suggestion")
+    @PreAuthorize("hasAnyAuthority(" + HANDLERS + ")")
+    public ResponseEntity<?> requestSuggestion(@PathVariable Long ticketId) {
+        return run(() -> complaintService.requestSuggestion(ticketId));
+    }
+
     @GetMapping("/my")
     @PreAuthorize("hasAuthority('CUSTOMER')")
     public ResponseEntity<?> getMyComplaints() {

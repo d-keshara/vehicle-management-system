@@ -3,6 +3,7 @@ package com.lankaautocare.api.service;
 import com.lankaautocare.api.util.Money;
 import com.lankaautocare.api.entity.*;
 import com.lankaautocare.api.repository.*;
+import com.lankaautocare.api.security.SignupRules;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -34,6 +35,8 @@ public class InvoiceService {
     private static final Set<String> COLLECTORS = Set.of("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN");
     private static final Set<String> VIEWERS = Set.of("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER",
             "SERVICE_CENTER_MANAGER", "INVENTORY_MANAGER", "CUSTOMER_RELATIONS_OFFICER");
+    // Shown on a bill nobody has put a name on yet.
+    public static final String WALK_IN = "Walk-in customer";
     private static final Set<String> STAFF_METHODS = Set.of(InvoicePayment.CASH, InvoicePayment.CARD, InvoicePayment.BANK_TRANSFER);
 
     @Autowired private CustomerInvoiceRepository invoiceRepository;
@@ -79,7 +82,11 @@ public class InvoiceService {
         Optional<CustomerProfile> profile = b.getCustomerUsername() != null ? customerProfileService.findForUser(b.getCustomerUsername()) : Optional.empty();
         if (profile.isEmpty()) profile = customerProfileRepository.findFirstByVehicleRegNoIgnoreCase(b.getVehicleRegNo());
         inv.setCustomerUsername(profile.map(CustomerProfile::getUsername).orElse(b.getCustomerUsername()));
-        inv.setCustomerName(profile.map(CustomerProfile::getName).orElse(b.getCustomerUsername() != null ? b.getCustomerUsername() : "Walk-in customer"));
+        // Account name first, then the name the workshop took down for a walk-in.
+        inv.setCustomerName(profile.map(CustomerProfile::getName)
+                .orElse(b.getWalkInName() != null ? b.getWalkInName() : b.getCustomerUsername() != null ? b.getCustomerUsername() : WALK_IN));
+        inv.setCustomerPhone(b.getWalkInPhone() != null ? b.getWalkInPhone()
+                : b.getCustomerUsername() == null ? null : userAccountRepository.findByUsername(b.getCustomerUsername()).map(UserAccount::getPhone).orElse(null));
         inv.setCustomerEmail(profile.map(CustomerProfile::getEmail)
                 .or(() -> b.getCustomerUsername() == null ? Optional.empty() : userAccountRepository.findByUsername(b.getCustomerUsername()).map(UserAccount::getEmail))
                 .orElse(null));
@@ -117,6 +124,43 @@ public class InvoiceService {
         out.put("invoice", saved);
         out.put("payment", payment);
         return out;
+    }
+
+    // --- Walk-in customer details ------------------------------------------------------------
+
+    public record CustomerDetails(String name, String phone) {}
+
+    // Puts a name (and phone) on a walk-in's bill, e.g. one issued before the job
+    // card asked for them. Bills tied to a web account take the account's name.
+    @Transactional
+    public CustomerInvoice setWalkInCustomer(Long invoiceId, CustomerDetails req) {
+        requireRole(COLLECTORS, "Only the finance office can change a bill's customer.");
+        CustomerInvoice inv = invoiceRepository.findById(invoiceId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invoice not found."));
+        if (inv.getCustomerUsername() != null)
+            throw bad("This bill belongs to a registered customer — the name comes from their account.");
+
+        String name = SignupRules.tidyName(req.name());
+        String phone = SignupRules.tidyPhone(req.phone());
+        if (name == null || name.isEmpty()) throw bad("Enter the customer's name.");
+        String problem = SignupRules.problemWithFullName(name);
+        if (problem == null) problem = SignupRules.problemWithPhone(phone);
+        if (problem != null) throw bad(problem);
+
+        String before = inv.getCustomerName();
+        inv.setCustomerName(name);
+        inv.setCustomerPhone(phone == null || phone.isEmpty() ? null : phone);
+        CustomerInvoice saved = invoiceRepository.save(inv);
+
+        // Keep the job card in step, so a re-issued bill gets the same name.
+        if (CustomerInvoice.SERVICE_JOB.equals(inv.getSourceType())) {
+            bookingRepository.findById(inv.getSourceId()).ifPresent(b -> {
+                b.setWalkInName(saved.getCustomerName());
+                b.setWalkInPhone(saved.getCustomerPhone());
+                bookingRepository.save(b);
+            });
+        }
+        auditLogService.logAction("INVOICE_CUSTOMER_SET", saved.getInvoiceNumber() + ": customer \"" + before + "\" -> \"" + name + "\" by " + auth().getName());
+        return saved;
     }
 
     // --- Taking payments -----------------------------------------------------------------

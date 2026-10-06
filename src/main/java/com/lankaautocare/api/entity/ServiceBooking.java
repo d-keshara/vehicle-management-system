@@ -31,6 +31,11 @@ public class ServiceBooking {
 
     private String customerUsername;
 
+    // Who brought the car in, for walk-in jobs with no web account; the
+    // invoice is made out to this name.
+    private String walkInName;
+    private String walkInPhone;
+
     @Column(nullable = false)
     private String vehicleRegNo;
 

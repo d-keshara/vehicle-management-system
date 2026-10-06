@@ -2,6 +2,7 @@ package com.lankaautocare.api.service;
 
 import com.lankaautocare.api.entity.*;
 import com.lankaautocare.api.repository.*;
+import com.lankaautocare.api.security.SignupRules;
 import com.lankaautocare.api.util.EmailTemplates;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -53,7 +54,8 @@ public class ServiceBookingService {
     @Value("${autocare.booking.change-cutoff-hours:12}") private int changeCutoffHours;
 
     public record BookingRequest(String vehicleRegNo, Long packageId, String preferredDate, String customerNotes,
-                                 String managerNotes, String assignedServiceBay, String technicianUsername) {}
+                                 String managerNotes, String assignedServiceBay, String technicianUsername,
+                                 String customerName, String customerPhone) {}
     public record AssignRequest(String technicianUsername, String bay, String managerNotes) {}
 
     public static String ref(ServiceBooking b) {
@@ -95,6 +97,23 @@ public class ServiceBookingService {
             // shows in their garage, history and loyalty points.
             customerProfileRepository.findFirstByVehicleRegNoIgnoreCase(b.getVehicleRegNo())
                     .map(CustomerProfile::getUsername).ifPresent(b::setCustomerUsername);
+
+            // Without an account the name typed here is the only way to tell
+            // whose car it is, so it's required; the phone is optional.
+            String name = SignupRules.tidyName(req.customerName());
+            String phone = SignupRules.tidyPhone(req.customerPhone());
+            if (b.getCustomerUsername() == null && isBlank(name))
+                throw bad("Enter the customer's name — this vehicle isn't linked to a registered customer.");
+            if (!isBlank(name)) {
+                String problem = SignupRules.problemWithFullName(name);
+                if (problem != null) throw bad(problem);
+                b.setWalkInName(name);
+            }
+            if (!isBlank(phone)) {
+                String problem = SignupRules.problemWithPhone(phone);
+                if (problem != null) throw bad(problem);
+                b.setWalkInPhone(phone);
+            }
         }
 
         ServiceBooking saved = serviceBookingRepository.save(b);
@@ -110,6 +129,17 @@ public class ServiceBookingService {
         notifyCustomer(saved, "We've received your booking",
                 "Thank you for booking with us. The workshop will confirm your appointment and assign a technician shortly.", null);
         return saved;
+    }
+
+    // For the new-job form: is this vehicle a registered customer's? Then the
+    // job links to their account and no name needs typing.
+    public Map<String, Object> vehicleOwner(String vehicleRegNo) {
+        String v = vehicleRegNo == null ? "" : vehicleRegNo.trim().toUpperCase().replaceAll("\\s+", " ");
+        Optional<CustomerProfile> owner = v.length() < 3 ? Optional.empty() : customerProfileRepository.findFirstByVehicleRegNoIgnoreCase(v);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("registered", owner.isPresent());
+        owner.ifPresent(p -> out.put("name", p.getName()));
+        return out;
     }
 
     // Free slots for a day, for the customer booking page.

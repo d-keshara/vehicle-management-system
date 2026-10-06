@@ -132,6 +132,18 @@ public class AnalyticsService {
     }
 
     // Money received per hour today: workshop bill payments, counter sales and fuel.
+    public record DayTakings(BigDecimal workshop, BigDecimal pos, BigDecimal fuel, BigDecimal total) {}
+
+    // Money taken on one day, split as on the dashboard (used by the daily brief).
+    public DayTakings takingsOn(LocalDate day) {
+        LocalDateTime start = day.atStartOfDay(), end = day.plusDays(1).atStartOfDay();
+        Takings t = takings(day,
+                paymentRepository.findByPaidAtBetweenOrderByPaidAtDesc(start, end),
+                retailTransactionRepository.findByTransactionDateBetween(start, end),
+                fuelSaleRepository.findBySaleDateBetween(start, end).stream().filter(s -> !s.isVoided() && s.getSaleDate() != null).toList());
+        return new DayTakings(t.workshop(), t.pos(), t.fuel(), t.total());
+    }
+
     public List<Map<String, Object>> intradayCashflow() {
         LocalDate today = LocalDate.now();
         LocalDateTime start = today.atStartOfDay(), end = today.plusDays(1).atStartOfDay();

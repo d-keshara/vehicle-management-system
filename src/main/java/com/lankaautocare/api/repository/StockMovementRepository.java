@@ -16,5 +16,7 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
 
     List<StockMovement> findByCreatedAtAfter(LocalDateTime since);
 
+    List<StockMovement> findByType(String type);
+
     boolean existsByPartIdAndTypeNot(Long partId, String type);
 }
