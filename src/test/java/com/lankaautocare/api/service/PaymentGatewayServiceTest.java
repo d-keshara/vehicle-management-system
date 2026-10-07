@@ -100,15 +100,16 @@ class PaymentGatewayServiceTest {
     }
 
     private static PaymentGatewayService.PayRequest card(String number) {
-        return new PaymentGatewayService.PayRequest("CARD", number, "12/40", "123", "Nimal Perera", null, null, null, null, null, null);
+        // Every test card starts with 4, so the customer picked Visa.
+        return new PaymentGatewayService.PayRequest("CARD", "VISA", number, "12/40", "123", "Nimal Perera", null, null, null, null, null, null, null);
     }
 
     private static PaymentGatewayService.PayRequest bank(String account) {
-        return new PaymentGatewayService.PayRequest("BANK", null, null, null, null, "CITY", account, "Nimal Perera", null, null, null);
+        return new PaymentGatewayService.PayRequest("BANK", null, null, null, null, null, "CITY", "SAVINGS", account, "Nimal Perera", null, null, null);
     }
 
     private static PaymentGatewayService.PayRequest wallet(String mobile, String otp) {
-        return new PaymentGatewayService.PayRequest("WALLET", null, null, null, null, null, null, null, "QUICKCASH", mobile, otp);
+        return new PaymentGatewayService.PayRequest("WALLET", null, null, null, null, null, null, null, null, null, "QUICKCASH", mobile, otp);
     }
 
     @Test
@@ -137,7 +138,7 @@ class PaymentGatewayServiceTest {
     @Test
     void bankAndWalletAreRecordedWithTheirProvider() {
         Map<String, Object> viaBank = service.pay(openSession("5000.00", 0), bank("0012345678"));
-        assertEquals("Online banking — City Commercial Bank ending 5678", viaBank.get("methodLabel"));
+        assertEquals("Online banking — City Commercial Bank · Savings ending 5678", viaBank.get("methodLabel"));
 
         Map<String, Object> viaWallet = service.pay(openSession("5000.00", 0), wallet("0771234567", SimulatedGateway.SANDBOX_OTP));
         assertEquals("Mobile wallet — QuickCash ending 4567", viaWallet.get("methodLabel"));

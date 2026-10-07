@@ -99,7 +99,14 @@ public class UserAccountController {
     // --- PUBLIC AUTHENTICATION ENDPOINTS ---
 
     @PostMapping("/login")
-    public ResponseEntity<?> authenticateUser(@RequestBody LoginRequest loginRequest) {
+    public ResponseEntity<?> authenticateUser(@RequestBody LoginRequest loginRequest, HttpServletRequest http) {
+        // Slows password guessing: 10 tries per username and 50 per address every 15 minutes.
+        String name = loginRequest.getUsername() == null ? "" : loginRequest.getUsername().toLowerCase();
+        if (!rateLimiter.allow("login:" + http.getRemoteAddr() + ":" + name, 10, 15 * 60)
+                || !rateLimiter.allow("login-ip:" + http.getRemoteAddr(), 50, 15 * 60)) {
+            auditLogService.logAction("LOGIN_RATE_LIMITED", "Too many sign-in attempts for username: " + loginRequest.getUsername());
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body("Too many sign-in attempts. Please wait 15 minutes and try again.");
+        }
         Optional<UserAccount> user = userAccountRepository.findByUsername(loginRequest.getUsername());
 
         if (user.isPresent() && passwordEncoder.matches(loginRequest.getPassword(), user.get().getPassword())) {
@@ -163,6 +170,11 @@ public class UserAccountController {
             userAccount.setId(null);
             userAccount.setRole("CUSTOMER");
             userAccount.setSupplierId(null);
+            // Nor any account state: a new customer is active, chose their own password, never signed in.
+            userAccount.setActive(true);
+            userAccount.setMustChangePassword(false);
+            userAccount.setLastLoginAt(null);
+            userAccount.setPasswordChangedAt(null);
             userAccount.setPassword(passwordEncoder.encode(userAccount.getPassword()));
             UserAccount savedUser = userAccountService.createUserAccount(userAccount);
 
@@ -259,6 +271,8 @@ public class UserAccountController {
         } catch (SecurityException e) {
             auditLogService.logAction("ROLE_MODIFY_BLOCKED", "Unauthorized attempt to modify user role ID " + id);
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(e.getMessage());
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
         } catch (Exception e) {
             return ResponseEntity.badRequest().body("Failed to update role: " + e.getMessage());
         }
@@ -291,6 +305,8 @@ public class UserAccountController {
         } catch (SecurityException e) {
             auditLogService.logAction("USER_DELETE_BLOCKED", "Unauthorized attempt to delete user ID " + id);
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(e.getMessage());
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
         } catch (Exception e) {
             return ResponseEntity.badRequest().body("Failed to delete user: " + e.getMessage());
         }

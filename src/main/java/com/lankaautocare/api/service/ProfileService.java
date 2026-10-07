@@ -1,5 +1,6 @@
 package com.lankaautocare.api.service;
 
+import com.lankaautocare.api.security.SignupRules;
 import com.lankaautocare.api.entity.*;
 import com.lankaautocare.api.repository.*;
 import com.lankaautocare.api.util.Money;
@@ -66,10 +67,14 @@ public class ProfileService {
     @Transactional
     public Map<String, Object> update(String username, UpdateRequest req) {
         UserAccount account = find(username);
-        String fullName = req.fullName() == null ? "" : req.fullName().trim().replaceAll("\\s+", " ");
-        if (fullName.length() < 2 || fullName.length() > 80) throw bad("Enter your name (2 to 80 characters).");
-        String phone = clean(req.phone(), 20);
-        if (phone != null && !phone.matches("[0-9+ -]{7,20}")) throw bad("Enter a valid phone number.");
+        // Same rules as sign-up (SignupRules), so a profile edit can't store e.g. a phone number as a name.
+        String fullName = SignupRules.tidyName(req.fullName() == null ? "" : req.fullName());
+        String nameProblem = SignupRules.problemWithFullName(fullName);
+        if (nameProblem != null) throw bad(nameProblem);
+        String rawPhone = clean(req.phone(), 20);
+        String phone = rawPhone == null ? null : SignupRules.tidyPhone(rawPhone);
+        String phoneProblem = SignupRules.problemWithPhone(phone);
+        if (phoneProblem != null) throw bad(phoneProblem);
         String address = clean(req.addressLine(), 200);
         String city = clean(req.city(), 80);
 

@@ -153,11 +153,11 @@ class ProfileServiceTest {
         service.update("nimal", new ProfileService.UpdateRequest("  Nimal   Perera Jr ", "077 765 4321", "12 Lake Road", "Malabe"));
 
         assertEquals("Nimal Perera Jr", customer.getFullName());
-        assertEquals("077 765 4321", customer.getPhone());
+        assertEquals("0777654321", customer.getPhone());
         assertEquals("12 Lake Road", customer.getAddressLine());
         assertEquals("Malabe", customer.getCity());
         assertEquals("Nimal Perera Jr", crmProfile.getName());
-        assertEquals("077 765 4321", crmProfile.getContactNumber());
+        assertEquals("0777654321", crmProfile.getContactNumber());
         verify(customerProfileRepository).save(crmProfile);
         // Sign-in details are untouched.
         assertEquals("nimal@example.com", customer.getEmail());

@@ -2,16 +2,43 @@ package com.lankaautocare.api.service;
 
 import com.lankaautocare.api.entity.UserAccount;
 import com.lankaautocare.api.repository.UserAccountRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 @Service
 public class UserAccountService {
 
+    // Every role the system knows. SUPPLIER is not in it: supplier logins are made
+    // from the Suppliers screen. An unknown value (e.g. "MANAGER") used to be saved
+    // as-is, leaving an account no page or endpoint recognised.
+    public static final Set<String> ASSIGNABLE_ROLES = Set.of(
+            "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER", "ACCOUNTS_FINANCE_OFFICER", "FUEL_STATION_SUPERVISOR",
+            "FUEL_ATTENDANT", "SERVICE_CENTER_MANAGER", "TECHNICIAN", "INVENTORY_MANAGER", "CUSTOMER_RELATIONS_OFFICER", "CUSTOMER");
+
+    // Records that point at an account by its username. Deleting such an account
+    // would let a new sign-up with the same username inherit them (a customer's
+    // bills, profile and fuel passes are looked up by username).
+    private static final Map<String, String> USERNAME_REFERENCES = Map.of(
+            "CustomerProfile", "username",
+            "CustomerInvoice", "customerUsername",
+            "PaymentSession", "customerUsername",
+            "FuelPass", "customerUsername",
+            "ServiceBooking", "customerUsername",
+            "StaffShift", "staffUsername",
+            "StaffLeave", "staffUsername",
+            "PumpAssignment", "attendantUsername");
+
     @Autowired
     private UserAccountRepository userAccountRepository;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     // --- STANDARD REGISTRATION LOGIC ---
     public UserAccount createUserAccount(UserAccount userAccount) {
@@ -40,6 +67,11 @@ public class UserAccountService {
 
         UserAccount targetUser = userAccountRepository.findById(targetUserId)
                 .orElseThrow(() -> new RuntimeException("Target user not found."));
+
+        newRole = newRole == null ? "" : newRole.trim().toUpperCase();
+        if (!ASSIGNABLE_ROLES.contains(newRole) && !"SUPPLIER".equals(newRole)) {
+            throw new IllegalArgumentException("Unknown role: " + newRole + ".");
+        }
 
         // RULE 0: Supplier logins belong to a supplier company and are created
         // (with a temporary password) from the Suppliers screen. Turning a
@@ -102,6 +134,11 @@ public class UserAccountService {
             throw new SecurityException("Action Blocked: Only a Super Admin can delete an Admin account.");
         }
 
+        if (hasRecords(targetUser)) {
+            throw new IllegalStateException(targetUser.getUsername() + " has bookings, bills, shifts or other records, so the account can't be deleted. "
+                    + "Deactivate it instead - that blocks sign-in and keeps the history.");
+        }
+
         userAccountRepository.delete(targetUser);
     }
 
@@ -121,6 +158,17 @@ public class UserAccountService {
 
         target.setActive(active);
         return userAccountRepository.save(target);
+    }
+
+    private boolean hasRecords(UserAccount user) {
+        for (Map.Entry<String, String> ref : USERNAME_REFERENCES.entrySet()) {
+            Long count = entityManager.createQuery("SELECT COUNT(x) FROM " + ref.getKey() + " x WHERE x." + ref.getValue() + " = :u", Long.class)
+                    .setParameter("u", user.getUsername()).getSingleResult();
+            if (count > 0) return true;
+        }
+        // Payslips are matched by email.
+        return entityManager.createQuery("SELECT COUNT(s) FROM TechnicianSalary s WHERE s.technicianEmail = :e", Long.class)
+                .setParameter("e", user.getEmail()).getSingleResult() > 0;
     }
 
     // These endpoints used to check only *which* admin was acting — never
