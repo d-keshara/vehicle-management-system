@@ -85,6 +85,8 @@ public class WarrantyService {
 
     @Transactional
     public WarrantyClaim claim(ClaimRequest req) {
+        // Lock the bill first, so a second claim on it waits and then sees this one's units.
+        invoiceRepository.findByInvoiceNumberForUpdate(req.invoiceNumber() == null ? "" : req.invoiceNumber().trim().toUpperCase());
         Check c = verify(req.invoiceNumber(), req.partCode());
         if (!c.valid()) throw bad(c.problem());
 
