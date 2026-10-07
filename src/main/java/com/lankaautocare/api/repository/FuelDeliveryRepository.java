@@ -25,4 +25,7 @@ public interface FuelDeliveryRepository extends JpaRepository<FuelDelivery, Long
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT d FROM FuelDelivery d WHERE d.id = :id")
     java.util.Optional<FuelDelivery> findByIdForUpdate(@Param("id") Long id);
+
+    // A bill raised by receiving a delivery (see FuelDeliveryController.receiveDelivery).
+    boolean existsByPayableId(Long payableId);
 }

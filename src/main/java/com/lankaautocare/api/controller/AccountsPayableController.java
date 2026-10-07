@@ -24,6 +24,11 @@ public class AccountsPayableController {
     private AccountsPayableRepository accountsPayableRepository;
 
     @Autowired
+    private com.lankaautocare.api.repository.FuelDeliveryRepository fuelDeliveryRepository;
+
+    private static final double MAX_BILL = 100_000_000;
+
+    @Autowired
     private SupplierService supplierService;
 
     @PostMapping("/add")
@@ -31,6 +36,19 @@ public class AccountsPayableController {
     public ResponseEntity<?> addInvoice(@RequestBody AccountsPayable invoice) {
         // A new bill starts unpaid: payments are only ever recorded through
         // /pay, which keeps the payment history (who paid what, when).
+        String payee = invoice.getSupplierName() == null ? "" : invoice.getSupplierName().trim();
+        if (invoice.getSupplierId() == null && (payee.length() < 2 || payee.length() > 120))
+            return ResponseEntity.badRequest().body("Enter who the bill is from (2 to 120 characters).");
+        if (invoice.getTotalInvoiceAmount() == null || !Double.isFinite(invoice.getTotalInvoiceAmount()) || invoice.getTotalInvoiceAmount() <= 0)
+            return ResponseEntity.badRequest().body("Enter the bill amount (greater than Rs. 0).");
+        if (invoice.getTotalInvoiceAmount() > MAX_BILL)
+            return ResponseEntity.badRequest().body("That amount is too large for one bill. Check the figure.");
+        if (invoice.getDueDate() != null && invoice.getDueDate().isBefore(java.time.LocalDate.now().minusYears(1)))
+            return ResponseEntity.badRequest().body("The due date is more than a year in the past. Check the date.");
+        if (invoice.getSupplyCategory() == null || invoice.getSupplyCategory().isBlank()) invoice.setSupplyCategory("OTHER");
+        invoice.setSupplierName(payee);
+        // Rounded to the cent; the column holds a Double.
+        invoice.setTotalInvoiceAmount(Math.round(invoice.getTotalInvoiceAmount() * 100.0) / 100.0);
         invoice.setInvoiceId(null);
         invoice.setAmountPaid(0.0);
         invoice.setPaymentHistory(new java.util.ArrayList<>());
@@ -50,6 +68,8 @@ public class AccountsPayableController {
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
         }
+        // Bills not from a registered supplier (utilities etc.) default to 30 days.
+        if (invoice.getDueDate() == null) invoice.setDueDate(java.time.LocalDate.now().plusDays(30));
         AccountsPayable savedInvoice = accountsPayableRepository.save(invoice);
         return ResponseEntity.ok(savedInvoice);
     }
@@ -84,11 +104,13 @@ public class AccountsPayableController {
     @PutMapping("/{invoiceId}/pay")
     @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
     public ResponseEntity makePayment(@PathVariable Long invoiceId, @RequestParam Double paymentAmount) {
-        if (paymentAmount == null || paymentAmount <= 0) {
-            return ResponseEntity.badRequest().body("Payment amount must be greater than zero.");
+        if (paymentAmount == null || !Double.isFinite(paymentAmount) || paymentAmount < 0.01) {
+            return ResponseEntity.badRequest().body("Payment amount must be at least Rs. 0.01.");
         }
+        paymentAmount = Math.round(paymentAmount * 100.0) / 100.0;   // cents
 
-        Optional< AccountsPayable > invoiceOpt = accountsPayableRepository.findById(invoiceId);
+        // Locked so two payments at once can't both pass the balance check.
+        Optional< AccountsPayable > invoiceOpt = accountsPayableRepository.findByIdForUpdate(invoiceId);
 
         if (invoiceOpt.isPresent()) {
             AccountsPayable invoice = invoiceOpt.get();
@@ -123,13 +145,17 @@ public class AccountsPayableController {
 
         if (invoiceOpt.isPresent()) {
             AccountsPayable invoice = invoiceOpt.get();
-            double remainingBalance = invoice.getTotalInvoiceAmount() - invoice.getAmountPaid();
 
-            if (remainingBalance <= 0.005 && !invoice.getPaymentHistory().isEmpty()) {
+            // Any payment at all (not only a full one): deleting the bill would delete those
+            // payments too, and the money already paid would vanish from the books.
+            if (!invoice.getPaymentHistory().isEmpty()) {
                 return ResponseEntity.status(409).body(
-                        "This invoice is fully paid and has payment history — it can't be voided to preserve the audit trail. " +
-                                "Reverse it with a credit note instead if it was issued in error."
+                        "Payments have already been made on this bill, so it can't be removed - that would erase them from the books. " +
+                                "If it was raised in error, record a supplier credit instead."
                 );
+            }
+            if (fuelDeliveryRepository.existsByPayableId(id)) {
+                return ResponseEntity.status(409).body("This bill was raised when a fuel delivery was received, so it can't be removed on its own.");
             }
 
             accountsPayableRepository.deleteById(id);
