@@ -40,6 +40,13 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // Not signed in at all -> 401 (sign in), not 403 (your role isn't allowed).
+                // A signed-in user without the right role still gets 403.
+                .exceptionHandling(ex -> ex.authenticationEntryPoint((request, response, e) -> {
+                    response.setStatus(401);
+                    response.setContentType("text/plain");
+                    response.getWriter().write("LOGIN_REQUIRED");
+                }))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         // /api/auth/all lists every user account (name, email, role) and is NOT
