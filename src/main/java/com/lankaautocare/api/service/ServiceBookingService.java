@@ -28,6 +28,9 @@ public class ServiceBookingService {
     private static final Set<String> FRONT_DESK = Set.of("CUSTOMER_RELATIONS_OFFICER");
     private static final List<String> ACTIVE = List.of(ServiceBooking.PENDING, ServiceBooking.CONFIRMED, ServiceBooking.IN_PROGRESS, ServiceBooking.DELAYED);
     private static final int LONGEST_JOB_HOURS = 8;
+    // A customer can hold this many upcoming bookings at once (one per vehicle), so a
+    // single account can't fill the workshop's slots. Staff walk-ins aren't limited.
+    private static final int MAX_OPEN_CUSTOMER_BOOKINGS = 3;
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("EEE d MMM yyyy, h:mm a");
 
     @Autowired private ServiceBookingRepository serviceBookingRepository;
@@ -83,6 +86,12 @@ public class ServiceBookingService {
         if (isCustomer) {
             LocalDateTime when = parseWhen(req.preferredDate());
             requireBookableSlot(when, pkg.getDurationMinutes(), null);
+            List<ServiceBooking> open = serviceBookingRepository.findByCustomerUsernameOrderByPreferredDateDesc(auth.getName()).stream()
+                    .filter(o -> Set.of(ServiceBooking.PENDING, ServiceBooking.CONFIRMED).contains(o.getStatus())).toList();
+            if (open.stream().anyMatch(o -> b.getVehicleRegNo().equalsIgnoreCase(o.getVehicleRegNo())))
+                throw bad(b.getVehicleRegNo() + " already has an upcoming booking. Change that one instead of booking again.");
+            if (open.size() >= MAX_OPEN_CUSTOMER_BOOKINGS)
+                throw bad("You already have " + open.size() + " upcoming bookings. Please wait until one is done, or cancel one, before booking another.");
             b.setPreferredDate(when);
             b.setCustomerUsername(auth.getName());
             b.setCustomerNotes(trim(req.customerNotes(), 500));
@@ -307,11 +316,7 @@ public class ServiceBookingService {
             if (!onLeave(technicianUsername, start.toLocalDate()) && rosteredShift(technicianUsername, start).isPresent()) continue;
 
             String techName = b.getTechnicianName();
-            b.setAssignedTechnicianUsername(null);
-            b.setTechnicianName(null);
-            b.setAssignedServiceBay(null);
-            b.setAssignedBy(null);
-            b.setAssignedAt(null);
+            clearAllocation(b);
             b.setStatus(ServiceBooking.PENDING);
             ServiceBooking saved = serviceBookingRepository.save(b);
             record(saved, "UNASSIGNED", ServiceBooking.CONFIRMED, ServiceBooking.PENDING, techName + " is no longer rostered then: " + why);
@@ -319,6 +324,15 @@ public class ServiceBookingService {
             released.add(ref(saved));
         }
         return released;
+    }
+
+    // Technician, bay and who allocated them: all cleared together when a job goes back to the queue.
+    private static void clearAllocation(ServiceBooking b) {
+        b.setAssignedTechnicianUsername(null);
+        b.setTechnicianName(null);
+        b.setAssignedServiceBay(null);
+        b.setAssignedBy(null);
+        b.setAssignedAt(null);
     }
 
     // Work on a job needs the manager's allocation on record, whoever is asking.
@@ -530,9 +544,7 @@ public class ServiceBookingService {
         String from = b.getStatus();
         LocalDateTime old = b.getPreferredDate();
         b.setPreferredDate(when);
-        b.setAssignedTechnicianUsername(null);
-        b.setTechnicianName(null);
-        b.setAssignedServiceBay(null);
+        clearAllocation(b);
         b.setStatus(ServiceBooking.PENDING);
         ServiceBooking saved = serviceBookingRepository.save(b);
         record(saved, "RESCHEDULED", from, ServiceBooking.PENDING, "From " + old.format(WHEN) + " to " + when.format(WHEN));
@@ -551,9 +563,7 @@ public class ServiceBookingService {
         b.setStatus(ServiceBooking.PENDING);
         b.setCancelReason(null);
         b.setCancelledBy(null);
-        b.setAssignedTechnicianUsername(null);
-        b.setTechnicianName(null);
-        b.setAssignedServiceBay(null);
+        clearAllocation(b);
         ServiceBooking saved = serviceBookingRepository.save(b);
         record(saved, "REQUEUED", ServiceBooking.CANCELLED, ServiceBooking.PENDING, null);
         return saved;
