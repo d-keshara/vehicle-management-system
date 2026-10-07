@@ -40,6 +40,9 @@ public class PumpShiftService {
     private static final Set<String> COUNTABLE = Set.of(NEEDS_COUNT, LEGACY_FORCE_CLOSED, REJECTED);
 
     @Autowired
+    private com.lankaautocare.api.repository.StaffLeaveRepository staffLeaveRepository;
+
+    @Autowired
     private PumpAssignmentRepository pumpAssignmentRepository;
 
     @Autowired
@@ -89,6 +92,11 @@ public class PumpShiftService {
                 .orElseThrow(() -> new RuntimeException("No user named " + attendantUsername + "."));
         if (!"FUEL_ATTENDANT".equalsIgnoreCase(attendant.getRole()))
             throw new RuntimeException(attendantUsername + " is not a fuel attendant.");
+        if (!attendant.isAccountEnabled())
+            throw new RuntimeException(attendant.getFullName() + "'s account is deactivated.");
+        if (!staffLeaveRepository.findOverlappingFor(attendantUsername, java.util.Set.of(com.lankaautocare.api.entity.StaffLeave.APPROVED),
+                java.time.LocalDate.now(), java.time.LocalDate.now()).isEmpty())
+            throw new RuntimeException(attendant.getFullName() + " is on approved leave today.");
 
         // Never silently end someone else's shift: that used to drop their
         // sales and cash out of reconciliation entirely.

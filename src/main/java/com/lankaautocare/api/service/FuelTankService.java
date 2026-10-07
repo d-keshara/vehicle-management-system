@@ -22,6 +22,8 @@ import java.util.List;
 @Service
 public class FuelTankService {
 
+    public static final BigDecimal MAX_PRICE_PER_LITRE = new BigDecimal("5000");
+
     @Autowired
     private FuelTankRepository fuelTankRepository;
 
@@ -104,6 +106,10 @@ public class FuelTankService {
     // audit entry, then sets the price. The caller saves the tank (it may be
     // part of a bigger transaction, e.g. receiving a delivery).
     public void applyPriceChange(FuelTank tank, BigDecimal newPrice, String source, String reference) {
+        // Catches a slipped digit (e.g. 35000 for 350) from either a manual change or a delivery.
+        if (newPrice.compareTo(MAX_PRICE_PER_LITRE) > 0) {
+            throw new RuntimeException("That price looks wrong - a litre can't cost more than Rs. " + MAX_PRICE_PER_LITRE.toPlainString() + ".");
+        }
         BigDecimal oldPrice = tank.getPricePerLiter();
         if (oldPrice != null && oldPrice.compareTo(newPrice) == 0) return;
 

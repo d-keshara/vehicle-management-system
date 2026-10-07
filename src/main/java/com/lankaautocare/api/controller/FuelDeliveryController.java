@@ -138,10 +138,11 @@ public class FuelDeliveryController {
     // system, so the price agreed when the order was placed can easily be
     // stale by the time the bowser actually leaves the depot. This is where
     // the supplier locks in what it actually costs today.
+    @Transactional
     @PutMapping("/{id}/dispatch")
     @PreAuthorize("hasAnyAuthority('SUPPLIER', 'SUPER_ADMIN')")
     public ResponseEntity<?> dispatchDelivery(@PathVariable Long id, @RequestBody(required = false) DispatchRequest request) {
-        Optional<FuelDelivery> reqOpt = fuelDeliveryRepository.findById(id);
+        Optional<FuelDelivery> reqOpt = fuelDeliveryRepository.findByIdForUpdate(id);
         if (reqOpt.isEmpty()) return ResponseEntity.badRequest().body("Delivery not found.");
 
         FuelDelivery delivery = reqOpt.get();
@@ -202,8 +203,13 @@ public class FuelDeliveryController {
         // checked against — no note, no receipt.
         if (request.deliveryNoteNumber() == null || request.deliveryNoteNumber().isBlank())
             return ResponseEntity.badRequest().body("Enter the supplier's delivery note number.");
+        if (request.newPumpPrice() != null && request.newPumpPrice() > FuelTankService.MAX_PRICE_PER_LITRE.doubleValue())
+            return ResponseEntity.badRequest().body("That pump price looks wrong - a litre can't cost more than Rs. "
+                    + FuelTankService.MAX_PRICE_PER_LITRE.toPlainString() + ".");
 
-        Optional<FuelDelivery> reqOpt = fuelDeliveryRepository.findById(id);
+        // Locked before the status check: the tank lock below alone let a second click
+        // pass this check with a stale status and receive the same delivery twice.
+        Optional<FuelDelivery> reqOpt = fuelDeliveryRepository.findByIdForUpdate(id);
         if (reqOpt.isEmpty()) return ResponseEntity.badRequest().body("Delivery not found.");
 
         FuelDelivery delivery = reqOpt.get();
@@ -276,13 +282,14 @@ public class FuelDeliveryController {
     // cancel (plans changed); the supplier may decline its own order. Once
     // DISPATCHED the bowser is on the road, so it has to be received (or
     // refused at the gate) instead.
+    @Transactional
     @PutMapping("/{id}/cancel")
     @PreAuthorize("hasAnyAuthority('FUEL_STATION_SUPERVISOR', 'SUPPLIER', 'SUPER_ADMIN')")
     public ResponseEntity<?> cancelDelivery(@PathVariable Long id, @RequestBody CancelRequest request) {
         if (request.reason() == null || request.reason().trim().length() < 5)
             return ResponseEntity.badRequest().body("Give a reason for cancelling (at least 5 characters).");
 
-        Optional<FuelDelivery> reqOpt = fuelDeliveryRepository.findById(id);
+        Optional<FuelDelivery> reqOpt = fuelDeliveryRepository.findByIdForUpdate(id);
         if (reqOpt.isEmpty()) return ResponseEntity.badRequest().body("Delivery not found.");
         FuelDelivery delivery = reqOpt.get();
 
