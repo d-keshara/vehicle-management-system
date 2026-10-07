@@ -42,7 +42,7 @@ public class SupplyRequest {
     private Double totalExpectedValue;
 
     @Column(nullable = false)
-    private String status; // PENDING_DISPATCH, DISPATCHED, RECEIVED
+    private String status; // PENDING_DISPATCH, DISPATCHED, RECEIVED, CANCELLED
 
     @Column(nullable = false)
     private LocalDateTime orderDate;

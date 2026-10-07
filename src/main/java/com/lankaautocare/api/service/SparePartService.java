@@ -166,6 +166,10 @@ public class SparePartService {
     public SparePart deductStock(Long partId, int quantity, String type, String reference) {
         SparePart part = getPart(partId);
         if (quantity <= 0) throw new IllegalArgumentException("Quantity must be greater than zero.");
+        // A discontinued part can still be returned (RMA) but not sold or fitted.
+        if (!part.getActive() && (StockMovement.JOB_USAGE.equals(type) || StockMovement.POS_SALE.equals(type))) {
+            throw new IllegalArgumentException(part.getName() + " is discontinued and can't be used or sold.");
+        }
         if (part.getCurrentStock() < quantity) {
             throw new IllegalArgumentException("Insufficient stock for part: " + part.getName() + " (only " + part.getCurrentStock() + " left).");
         }

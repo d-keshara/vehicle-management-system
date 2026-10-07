@@ -1,5 +1,7 @@
 package com.lankaautocare.api.service;
 
+import com.lankaautocare.api.security.SignupRules;
+
 import com.lankaautocare.api.dto.SupplierDtos.*;
 import com.lankaautocare.api.entity.*;
 import com.lankaautocare.api.repository.*;
@@ -575,16 +577,37 @@ public class SupplierService {
 
     private static String requireName(String raw) {
         if (raw == null || raw.isBlank()) throw new RuntimeException("Company name is required.");
-        return raw.trim();
+        String name = raw.trim().replaceAll("\\s+", " ");
+        if (name.length() < 2 || name.length() > 100) throw new RuntimeException("Company name must be 2 to 100 characters.");
+        return name;
     }
 
+    // Contact details are optional, but when given they must be usable (same email and
+    // Sri Lankan phone rules as sign-up), and within the column sizes.
     private static void applyProfile(Supplier s, SupplierRequest req) {
-        s.setContactPerson(blankToNull(req.contactPerson()));
-        s.setPhone(blankToNull(req.phone()));
-        s.setEmail(blankToNull(req.email()));
-        s.setAddress(blankToNull(req.address()));
-        s.setTaxId(blankToNull(req.taxId()));
-        s.setNotes(blankToNull(req.notes()));
+        String email = blankToNull(req.email());
+        if (email != null) {
+            email = SignupRules.tidyEmail(email);
+            String problem = SignupRules.problemWithEmail(email);
+            if (problem != null) throw new RuntimeException(problem);
+        }
+        String phone = blankToNull(req.phone());
+        if (phone != null) {
+            phone = SignupRules.tidyPhone(phone);
+            String problem = SignupRules.problemWithPhone(phone);
+            if (problem != null) throw new RuntimeException(problem);
+        }
+        s.setContactPerson(limit(blankToNull(req.contactPerson()), 80, "Contact person"));
+        s.setPhone(phone);
+        s.setEmail(email);
+        s.setAddress(limit(blankToNull(req.address()), 200, "Address"));
+        s.setTaxId(limit(blankToNull(req.taxId()), 30, "Tax ID"));
+        s.setNotes(limit(blankToNull(req.notes()), 500, "Notes"));
+    }
+
+    private static String limit(String value, int max, String field) {
+        if (value != null && value.length() > max) throw new RuntimeException(field + " must be at most " + max + " characters.");
+        return value;
     }
 
     private static String describePaymentDetails(Supplier s) {

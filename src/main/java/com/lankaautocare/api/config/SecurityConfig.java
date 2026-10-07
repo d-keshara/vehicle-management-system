@@ -146,7 +146,7 @@ public class SecurityConfig {
 
                         // 7. RETAIL POS
                         .requestMatchers(HttpMethod.GET, "/api/pos/history").hasAnyAuthority("INVENTORY_MANAGER", "ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "EXECUTIVE_OWNER", "SYSTEM_ADMIN")
-                        .requestMatchers(HttpMethod.POST, "/api/pos/checkout").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
+                        .requestMatchers(HttpMethod.POST, "/api/pos/checkout").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN", "SYSTEM_ADMIN")
                         .requestMatchers("/api/pos", "/api/pos/**").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
 
                         // 11. ANALYTICS
@@ -168,6 +168,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/supply/order").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/supply/*/dispatch").hasAnyAuthority("SUPPLIER", "SUPER_ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/supply/*/receive").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/supply/*/cancel").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
 
                         // 9b. FUEL SUPPLY CHAIN — same lifecycle as spare parts above,
                         // scoped to the fuel-station roles instead of inventory.

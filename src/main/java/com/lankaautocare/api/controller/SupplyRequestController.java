@@ -47,6 +47,7 @@ public class SupplyRequestController {
     // let a caller send an id (overwriting another order) or a status.
     public record OrderRequest(Long supplierId, String partCode, Integer quantityRequested, Double agreedUnitPrice) {}
     public record DispatchRequest(Double confirmedUnitPrice) {}
+    public record CancelRequest(String reason) {}
     public record ReceiveRequest(Double newRetailPrice) {}
 
     // 1. Fetch orders. A supplier sees only its own company's orders
@@ -108,10 +109,11 @@ public class SupplyRequestController {
     // so this is where that number becomes authoritative. If the supplier
     // doesn't send a price (no change needed), the manager's original
     // estimate is kept as-is.
+    @Transactional
     @PutMapping("/{id}/dispatch")
     @PreAuthorize("hasAnyAuthority('SUPPLIER', 'SUPER_ADMIN')")
     public ResponseEntity<?> dispatchOrder(@PathVariable Long id, @RequestBody(required = false) DispatchRequest request) {
-        Optional<SupplyRequest> reqOpt = supplyRequestRepository.findById(id);
+        Optional<SupplyRequest> reqOpt = supplyRequestRepository.findByIdForUpdate(id);
         if (reqOpt.isEmpty()) return ResponseEntity.badRequest().body("Order not found.");
         SupplyRequest req = reqOpt.get();
 
@@ -147,6 +149,27 @@ public class SupplyRequestController {
         return ResponseEntity.ok(supplyRequestRepository.save(req));
     }
 
+    // 3b. Manager cancels an order the supplier hasn't dispatched yet (wrong part,
+    // quantity or supplier). Kept with its reason, never deleted.
+    @Transactional
+    @PutMapping("/{id}/cancel")
+    @PreAuthorize("hasAnyAuthority('INVENTORY_MANAGER', 'SUPER_ADMIN')")
+    public ResponseEntity<?> cancelOrder(@PathVariable Long id, @RequestBody(required = false) CancelRequest request) {
+        String reason = request == null || request.reason() == null ? "" : request.reason().trim();
+        if (reason.length() < 5 || reason.length() > 200)
+            return ResponseEntity.badRequest().body("Give a reason for cancelling (5 to 200 characters).");
+        Optional<SupplyRequest> reqOpt = supplyRequestRepository.findByIdForUpdate(id);
+        if (reqOpt.isEmpty()) return ResponseEntity.badRequest().body("Order not found.");
+        SupplyRequest req = reqOpt.get();
+        if (!"PENDING_DISPATCH".equals(req.getStatus()))
+            return ResponseEntity.badRequest().body("Only orders the supplier hasn't dispatched yet can be cancelled.");
+        req.setStatus("CANCELLED");
+        SupplyRequest saved = supplyRequestRepository.save(req);
+        auditLogService.logAction("PARTS_ORDER_CANCELLED", String.format("PO-%05d (%s x%d from %s) cancelled: %s",
+                req.getId(), req.getPartName(), req.getQuantityRequested(), req.getSupplierName(), reason));
+        return ResponseEntity.ok(saved);
+    }
+
     // 4. Manager receives order -> Triggers Inventory & Finance Automation.
     // Also accepts an optional new retail price — this is deliberately a
     // *separate* decision from the supplier-confirmed cost above: the
@@ -156,7 +179,8 @@ public class SupplyRequestController {
     @PutMapping("/{id}/receive")
     @PreAuthorize("hasAnyAuthority('INVENTORY_MANAGER', 'SUPER_ADMIN')")
     public ResponseEntity<?> receiveOrder(@PathVariable Long id, @RequestBody(required = false) ReceiveRequest request) {
-        Optional<SupplyRequest> reqOpt = supplyRequestRepository.findById(id);
+        // Locked: a second click waits, then finds RECEIVED and is refused - no double stock or bill.
+        Optional<SupplyRequest> reqOpt = supplyRequestRepository.findByIdForUpdate(id);
         if (reqOpt.isEmpty()) return ResponseEntity.badRequest().body("Order not found.");
 
         SupplyRequest req = reqOpt.get();

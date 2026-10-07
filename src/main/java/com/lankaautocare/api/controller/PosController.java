@@ -59,12 +59,17 @@ public class PosController {
         // saved (below) so each stock movement can reference the POS transaction;
         // @Transactional rolls everything back if any item is short.
         for (PosCheckoutRequest.CartItem item : request.getCartItems()) {
+            if (item.getPartId() == null) return ResponseEntity.badRequest().body("Each cart line needs a part.");
             if (item.getQuantity() <= 0) return ResponseEntity.badRequest().body("Quantities must be greater than zero.");
             SparePart usedPart;
             try {
                 usedPart = sparePartService.getPart(item.getPartId());
             } catch (IllegalArgumentException e) {
                 return ResponseEntity.badRequest().body(e.getMessage());
+            }
+            // Discontinued parts stay in the catalogue for history only.
+            if (!usedPart.getActive()) {
+                return ResponseEntity.badRequest().body(usedPart.getName() + " is discontinued and can't be sold.");
             }
             if (usedPart.getCurrentStock() < item.getQuantity()) {
                 return ResponseEntity.badRequest().body("Insufficient stock for " + usedPart.getName() + " (only " + usedPart.getCurrentStock() + " left).");

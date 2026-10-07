@@ -69,8 +69,10 @@ public class RmaController {
     public ResponseEntity<?> createRma(@RequestBody CreateRmaRequest request) {
         if (request.quantity() == null || request.quantity() <= 0)
             return ResponseEntity.badRequest().body("Quantity must be greater than zero.");
-        if (request.reason() == null || request.reason().isBlank())
-            return ResponseEntity.badRequest().body("Describe the defect.");
+        if (request.reason() == null || request.reason().trim().length() < 5)
+            return ResponseEntity.badRequest().body("Describe the defect (at least 5 characters).");
+        if (request.reason().trim().length() > 300)
+            return ResponseEntity.badRequest().body("Keep the defect description under 300 characters.");
 
         Supplier supplier;
         try {
@@ -100,10 +102,11 @@ public class RmaController {
     }
 
     // 2. SUPPLIER ACTION: AUTHORIZE THE RETURN
+    @Transactional
     @PutMapping("/{id}/process")
     @PreAuthorize("hasAnyAuthority('SUPPLIER', 'SUPER_ADMIN')")
     public ResponseEntity<?> processRma(@PathVariable Long id, @RequestParam String status) {
-        Optional<RmaRequest> rmaOpt = rmaRepository.findById(id);
+        Optional<RmaRequest> rmaOpt = rmaRepository.findByIdForUpdate(id);
         if (rmaOpt.isEmpty()) return ResponseEntity.badRequest().body("RMA Record not found.");
         RmaRequest rma = rmaOpt.get();
 
@@ -137,7 +140,8 @@ public class RmaController {
     @PutMapping("/{id}/receive-replacement")
     @PreAuthorize("hasAnyAuthority('INVENTORY_MANAGER', 'SUPER_ADMIN')")
     public ResponseEntity<?> receiveReplacement(@PathVariable Long id) {
-        Optional<RmaRequest> rmaOpt = rmaRepository.findById(id);
+        // Locked so a double click can't add the replacement stock twice.
+        Optional<RmaRequest> rmaOpt = rmaRepository.findByIdForUpdate(id);
 
         if (rmaOpt.isPresent()) {
             RmaRequest rma = rmaOpt.get();
@@ -157,15 +161,19 @@ public class RmaController {
     }
 
     // 4. FINANCE OFFICER ACTION: SETTLE REFUND
+    @Transactional
     @PutMapping("/{id}/settle")
     @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
     public ResponseEntity<?> settleRmaFinancially(@PathVariable Long id) {
-        Optional<RmaRequest> rmaOpt = rmaRepository.findById(id);
+        Optional<RmaRequest> rmaOpt = rmaRepository.findByIdForUpdate(id);
 
         if (rmaOpt.isPresent()) {
             RmaRequest rma = rmaOpt.get();
             if (!rma.getStatus().equals("APPROVED_REFUND")) {
                 return ResponseEntity.badRequest().body("Only RMAs approved for refund can be financially settled.");
+            }
+            if ("SETTLED".equals(rma.getFinancialStatus())) {
+                return ResponseEntity.badRequest().body("This refund has already been settled.");
             }
             rma.setFinancialStatus("SETTLED");
             rma.setSettledAt(java.time.LocalDateTime.now());
