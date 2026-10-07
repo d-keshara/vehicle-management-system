@@ -11,4 +11,6 @@ public interface RmaRequestRepository extends JpaRepository<RmaRequest, Long> {
     List<RmaRequest> findBySupplierId(Long supplierId);
 
     List<RmaRequest> findBySupplierIdIsNull();
+
+    List<RmaRequest> findByFinancialStatus(String financialStatus);
 }

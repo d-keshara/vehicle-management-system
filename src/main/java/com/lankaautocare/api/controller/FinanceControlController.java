@@ -5,6 +5,8 @@ import com.lankaautocare.api.service.ExpenseService;
 import com.lankaautocare.api.service.ExpenseService.ExpenseRequest;
 import com.lankaautocare.api.service.FinanceControlService;
 import com.lankaautocare.api.service.FinanceControlService.CloseRequest;
+import com.lankaautocare.api.service.FundsService;
+import com.lankaautocare.api.service.FundsService.OpeningRequest;
 import com.lankaautocare.api.service.ReportService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -31,6 +33,7 @@ public class FinanceControlController {
     @Autowired private ExpenseService expenseService;
     @Autowired private FinanceControlService financeControlService;
     @Autowired private ReportService reportService;
+    @Autowired private FundsService fundsService;
 
     private static ResponseEntity<?> run(Supplier<Object> action) {
         try {
@@ -67,6 +70,20 @@ public class FinanceControlController {
     @PreAuthorize("hasAnyAuthority(" + WRITERS + ")")
     public ResponseEntity<?> voidExpense(@PathVariable Long id, @RequestBody Map<String, String> body) {
         return run(() -> expenseService.voidExpense(id, body.get("reason")));
+    }
+
+    // --- Available funds (opening balance + money in − money out) ---
+
+    @GetMapping("/finance/funds")
+    @PreAuthorize("hasAnyAuthority(" + READERS + ")")
+    public ResponseEntity<?> funds() {
+        return run(fundsService::current);
+    }
+
+    @PostMapping("/finance/funds/opening")
+    @PreAuthorize("hasAnyAuthority(" + WRITERS + ")")
+    public ResponseEntity<?> setOpeningBalance(@RequestBody OpeningRequest request) {
+        return run(() -> fundsService.setOpening(request));
     }
 
     // --- Day-close reconciliation ---

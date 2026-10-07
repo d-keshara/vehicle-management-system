@@ -168,6 +168,7 @@ public class RmaController {
                 return ResponseEntity.badRequest().body("Only RMAs approved for refund can be financially settled.");
             }
             rma.setFinancialStatus("SETTLED");
+            rma.setSettledAt(java.time.LocalDateTime.now());
             return ResponseEntity.ok(rmaRepository.save(rma));
         }
         return ResponseEntity.badRequest().body("RMA Record not found.");

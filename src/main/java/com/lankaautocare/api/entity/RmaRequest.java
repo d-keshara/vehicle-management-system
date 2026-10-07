@@ -51,6 +51,10 @@ public class RmaRequest {
     @Column(nullable = false)
     private LocalDateTime dateLogged;
 
+    // When Finance settled the refund (the supplier's money came in). Null on
+    // refunds settled before this was recorded; those count from dateLogged.
+    private LocalDateTime settledAt;
+
     @PrePersist
     protected void onCreate() {
         this.dateLogged = LocalDateTime.now();

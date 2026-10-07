@@ -53,6 +53,8 @@ public class ReportService {
     @Autowired private AccountsPayableRepository payableRepository;
     @Autowired private TechnicianSalaryRepository salaryRepository;
     @Autowired private FuelSaleRepository fuelSaleRepository;
+    @Autowired private RetailTransactionRepository retailTransactionRepository;
+    @Autowired private RmaRequestRepository rmaRepository;
     @Autowired private ReceivablesService receivablesService;
     @Autowired private AuditLogService auditLogService;
 
@@ -87,33 +89,56 @@ public class ReportService {
 
     // --- The reports ----------------------------------------------------------------
 
-    private Report summary(LocalDate from, LocalDate to) {
-        List<Object[]> rows = new ArrayList<>();
+    // Every money movement in a period, itemised. Shared by the Financial Summary
+    // and the dashboard's available-funds figure so the two can never disagree.
+    //   serviceCenter / retailPos : customer payments split by what the bill was for
+    //   legacyPos  : counter sales made before POS sales got receipts (30 Sep 2026),
+    //                which have no payment record of their own
+    //   supplierRefunds : RMA refunds Finance has settled
+    public record MoneyFlow(Map<String, BigDecimal> paymentsByMethod, BigDecimal serviceCenter, BigDecimal retailPos,
+                            BigDecimal legacyPos, BigDecimal fuelSales, BigDecimal supplierRefunds,
+                            Map<String, BigDecimal> expensesByCategory, BigDecimal supplierPayments, BigDecimal payroll) {
+        public BigDecimal moneyIn() {
+            return serviceCenter.add(retailPos).add(legacyPos).add(fuelSales).add(supplierRefunds);
+        }
+        public BigDecimal expenses() {
+            return expensesByCategory.values().stream().reduce(Money.ZERO, BigDecimal::add);
+        }
+        public BigDecimal moneyOut() {
+            return expenses().add(supplierPayments).add(payroll);
+        }
+    }
 
-        // Money in: customer payments by method (loyalty points are not money), plus fuel sales.
+    public MoneyFlow moneyFlow(LocalDate from, LocalDate to) {
+        LocalDateTime start = from.atStartOfDay(), end = to.plusDays(1).atStartOfDay();
+
+        // Money in: customer payments (loyalty points are not money), by method and by source.
         Map<String, BigDecimal> byMethod = new TreeMap<>();
+        BigDecimal serviceCenter = Money.ZERO, retailPos = Money.ZERO;
         for (InvoicePayment p : paymentsIn(from, to)) {
-            if (!InvoicePayment.LOYALTY_POINTS.equals(p.getMethod())) byMethod.merge(p.getMethodName(), p.getAmount(), BigDecimal::add);
+            if (InvoicePayment.LOYALTY_POINTS.equals(p.getMethod())) continue;
+            byMethod.merge(p.getMethodName(), p.getAmount(), BigDecimal::add);
+            if (CustomerInvoice.SERVICE_JOB.equals(p.getInvoice().getSourceType())) serviceCenter = serviceCenter.add(p.getAmount());
+            else retailPos = retailPos.add(p.getAmount());
         }
-        BigDecimal income = Money.ZERO;
-        for (Map.Entry<String, BigDecimal> e : byMethod.entrySet()) {
-            rows.add(new Object[]{"Money in", "Workshop & counter — " + e.getKey(), e.getValue()});
-            income = income.add(e.getValue());
-        }
-        BigDecimal fuel = fuelSaleRepository.findBySaleDateBetween(from.atStartOfDay(), to.plusDays(1).atStartOfDay()).stream()
+        Set<Long> invoicedSales = new HashSet<>(invoiceRepository.findSourceIdsBySourceType(CustomerInvoice.POS_SALE));
+        BigDecimal legacyPos = retailTransactionRepository.findByTransactionDateBetween(start, end).stream()
+                .filter(t -> !invoicedSales.contains(t.getTransactionId()))
+                // The oldest sales only filled totalRevenue (netTotal came later and is 0 on them).
+                .map(t -> money(t.getNetTotal() != null && t.getNetTotal() > 0 ? t.getNetTotal() : t.getTotalRevenue()))
+                .reduce(Money.ZERO, BigDecimal::add);
+        BigDecimal fuel = fuelSaleRepository.findBySaleDateBetween(start, end).stream()
                 .filter(s -> !s.isVoided() && s.getTotalCost() != null).map(FuelSale::getTotalCost).reduce(Money.ZERO, BigDecimal::add);
-        rows.add(new Object[]{"Money in", "Fuel station sales", fuel});
-        income = income.add(fuel);
-        rows.add(new Object[]{"", "Total money in", income});
+        BigDecimal refunds = rmaRepository.findByFinancialStatus("SETTLED").stream()
+                .filter(r -> {
+                    LocalDateTime when = r.getSettledAt() != null ? r.getSettledAt() : r.getDateLogged();
+                    return when != null && within(when.toLocalDate(), from, to);
+                })
+                .map(r -> money(r.getTotalValue())).reduce(Money.ZERO, BigDecimal::add);
 
         // Money out: expenses by category, supplier payments, payroll.
-        BigDecimal outgoings = Money.ZERO;
         Map<String, BigDecimal> byCategory = new TreeMap<>();
         for (Expense e : expensesIn(from, to)) byCategory.merge(e.getCategory(), e.getAmount(), BigDecimal::add);
-        for (Map.Entry<String, BigDecimal> e : byCategory.entrySet()) {
-            rows.add(new Object[]{"Money out", "Expenses — " + label(e.getKey()), e.getValue()});
-            outgoings = outgoings.add(e.getValue());
-        }
         BigDecimal supplierPayments = Money.ZERO;
         for (AccountsPayable ap : payableRepository.findAll()) {
             for (PaymentRecord pr : ap.getPaymentHistory()) {
@@ -122,16 +147,28 @@ public class ReportService {
                 }
             }
         }
-        rows.add(new Object[]{"Money out", "Payments to suppliers", supplierPayments});
         BigDecimal payroll = salariesIn(from, to).stream().map(s -> money(s.getTotalSalary())).reduce(Money.ZERO, BigDecimal::add);
-        rows.add(new Object[]{"Money out", "Payroll", payroll});
-        outgoings = outgoings.add(supplierPayments).add(payroll);
-        rows.add(new Object[]{"", "Total money out", outgoings});
+        return new MoneyFlow(byMethod, serviceCenter, retailPos, legacyPos, fuel, refunds, byCategory, supplierPayments, payroll);
+    }
 
-        BigDecimal net = income.subtract(outgoings);
+    private Report summary(LocalDate from, LocalDate to) {
+        MoneyFlow flow = moneyFlow(from, to);
+        List<Object[]> rows = new ArrayList<>();
+        flow.paymentsByMethod().forEach((method, amount) -> rows.add(new Object[]{"Money in", "Workshop & counter — " + method, amount}));
+        if (flow.legacyPos().signum() > 0) rows.add(new Object[]{"Money in", "Counter sales before receipts", flow.legacyPos()});
+        rows.add(new Object[]{"Money in", "Fuel station sales", flow.fuelSales()});
+        if (flow.supplierRefunds().signum() > 0) rows.add(new Object[]{"Money in", "Supplier refunds (returns)", flow.supplierRefunds()});
+        rows.add(new Object[]{"", "Total money in", flow.moneyIn()});
+
+        flow.expensesByCategory().forEach((category, amount) -> rows.add(new Object[]{"Money out", "Expenses — " + label(category), amount}));
+        rows.add(new Object[]{"Money out", "Payments to suppliers", flow.supplierPayments()});
+        rows.add(new Object[]{"Money out", "Payroll", flow.payroll()});
+        rows.add(new Object[]{"", "Total money out", flow.moneyOut()});
+
+        BigDecimal net = flow.moneyIn().subtract(flow.moneyOut());
         BigDecimal receivable = openInvoices().stream().map(CustomerInvoice::getBalanceDue).reduce(Money.ZERO, BigDecimal::add);
         return new Report("summary", "Financial Summary", period(from, to),
-                List.of(stat("Money in", income), stat("Money out", outgoings), stat("Net position", net), stat("Owed by customers today", receivable)),
+                List.of(stat("Money in", flow.moneyIn()), stat("Money out", flow.moneyOut()), stat("Net position", net), stat("Owed by customers today", receivable)),
                 new String[]{"Section", "Item", "Amount (Rs.)"}, new float[]{1.6f, 5f, 2f},
                 rows, new Object[]{"", "Net position for the period", net}, "No financial activity in this period.");
     }

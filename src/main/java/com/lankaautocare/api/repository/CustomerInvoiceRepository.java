@@ -13,6 +13,9 @@ public interface CustomerInvoiceRepository extends JpaRepository<CustomerInvoice
 
     Optional<CustomerInvoice> findBySourceTypeAndSourceId(String sourceType, Long sourceId);
 
+    @org.springframework.data.jpa.repository.Query("select i.sourceId from CustomerInvoice i where i.sourceType = :sourceType")
+    List<Long> findSourceIdsBySourceType(String sourceType);
+
     Optional<CustomerInvoice> findByInvoiceNumber(String invoiceNumber);
 
     List<CustomerInvoice> findByStatusInOrderByIssuedAtAsc(Collection<String> statuses);
