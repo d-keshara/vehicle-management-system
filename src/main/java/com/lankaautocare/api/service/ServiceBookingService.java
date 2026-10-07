@@ -86,6 +86,11 @@ public class ServiceBookingService {
         if (isCustomer) {
             LocalDateTime when = parseWhen(req.preferredDate());
             requireBookableSlot(when, pkg.getDurationMinutes(), null);
+            // Another car (e.g. a family one) is fine, but not one registered to a different
+            // customer: the job, bill and points would land on the wrong account.
+            customerProfileRepository.findFirstByVehicleRegNoIgnoreCase(b.getVehicleRegNo())
+                    .filter(owner -> !auth.getName().equals(owner.getUsername()))
+                    .ifPresent(owner -> { throw bad(b.getVehicleRegNo() + " is registered to another customer. Book your own vehicle, or ask the service center for help."); });
             List<ServiceBooking> open = serviceBookingRepository.findByCustomerUsernameOrderByPreferredDateDesc(auth.getName()).stream()
                     .filter(o -> Set.of(ServiceBooking.PENDING, ServiceBooking.CONFIRMED).contains(o.getStatus())).toList();
             if (open.stream().anyMatch(o -> b.getVehicleRegNo().equalsIgnoreCase(o.getVehicleRegNo())))
