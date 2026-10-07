@@ -85,7 +85,14 @@ public class PaymentGatewayService {
     // back with lastError and one attempt fewer, until it fails for good.
     public Map<String, Object> pay(String token, PayRequest req) {
         PaymentSession s = expireIfDue(find(token));
+        if (PaymentSession.PROCESSING.equals(s.getStatus()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This payment is already being processed. Please wait a moment.");
         if (!PaymentSession.PENDING.equals(s.getStatus())) throw bad("This checkout is no longer open.");
+        // A double click used to charge twice (or mark a paid checkout as failed). Only the
+        // request that claims the session goes on; the in-memory status stays PENDING, so
+        // each outcome below saves the final status over PROCESSING.
+        if (sessionRepository.claim(s.getSessionId()) == 0)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This payment is already being processed. Please wait a moment.");
 
         SimulatedGateway.Result result;
         try {
@@ -97,8 +104,14 @@ public class PaymentGatewayService {
                 default -> throw bad("Choose how you want to pay.");
             };
         } catch (ResponseStatusException e) {
-            if (e.getStatusCode().value() != HttpStatus.PAYMENT_REQUIRED.value()) throw e; // a form mistake: nothing is recorded
+            if (e.getStatusCode().value() != HttpStatus.PAYMENT_REQUIRED.value()) {
+                sessionRepository.release(s.getSessionId()); // a form mistake: nothing is recorded, try again
+                throw e;
+            }
             return declined(s, e.getReason());
+        } catch (RuntimeException e) {
+            sessionRepository.release(s.getSessionId());
+            throw e;
         }
 
         // Approved: put the money (and any points) on the invoice. This runs in its own
@@ -106,9 +119,11 @@ public class PaymentGatewayService {
         InvoicePayment payment;
         try {
             payment = invoiceService.recordGatewayPayment(s.getInvoiceId(), s.getAmount(), s.getPointsToRedeem(), result);
-        } catch (ResponseStatusException e) {
+        } catch (RuntimeException e) {
+            // e.g. the bill was paid or changed meanwhile (ResponseStatusException / version conflict)
+            String why = e instanceof ResponseStatusException rse ? rse.getReason() : "The bill changed while you were paying.";
             s.setStatus(PaymentSession.FAILED);
-            s.setLastError(e.getReason() + " You have not been charged.");
+            s.setLastError(why + " You have not been charged.");
             s.setCompletedAt(LocalDateTime.now());
             sessionRepository.save(s);
             return describe(s);
@@ -158,7 +173,9 @@ public class PaymentGatewayService {
     }
 
     private PaymentSession expireIfDue(PaymentSession s) {
-        if (PaymentSession.PENDING.equals(s.getStatus()) && LocalDateTime.now().isAfter(s.getExpiresAt())) {
+        // PROCESSING too: a payment interrupted by a server stop must not stay "processing" forever.
+        if ((PaymentSession.PENDING.equals(s.getStatus()) || PaymentSession.PROCESSING.equals(s.getStatus()))
+                && LocalDateTime.now().isAfter(s.getExpiresAt())) {
             s.setStatus(PaymentSession.EXPIRED);
             s.setCompletedAt(LocalDateTime.now());
             sessionRepository.save(s);

@@ -16,6 +16,8 @@ import java.time.LocalDateTime;
 public class PaymentSession {
 
     public static final String PENDING = "PENDING";
+    // Only while one payment attempt is being charged (see PaymentSessionRepository.claim).
+    public static final String PROCESSING = "PROCESSING";
     public static final String PAID = "PAID";
     public static final String FAILED = "FAILED";
     public static final String CANCELLED = "CANCELLED";

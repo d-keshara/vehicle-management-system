@@ -47,6 +47,7 @@ class PaymentGatewayServiceTest {
     @InjectMocks private PaymentGatewayService service;
 
     private final Map<String, PaymentSession> store = new HashMap<>();
+    private long nextSessionId = 1;
     private CustomerInvoice invoice;
 
     @BeforeEach
@@ -63,9 +64,15 @@ class PaymentGatewayServiceTest {
 
         when(sessionRepository.save(any(PaymentSession.class))).thenAnswer(a -> {
             PaymentSession s = a.getArgument(0);
+            if (s.getSessionId() == null) s.setSessionId(nextSessionId++);
             store.put(s.getToken(), s);
             return s;
         });
+        // Like the database UPDATE: a claim succeeds only on a PENDING session. (The real
+        // UPDATE doesn't touch the loaded object, so the mock leaves its status alone too.)
+        when(sessionRepository.claim(any())).thenAnswer(a -> store.values().stream()
+                .anyMatch(s -> a.getArgument(0).equals(s.getSessionId()) && PaymentSession.PENDING.equals(s.getStatus())) ? 1 : 0);
+        when(sessionRepository.release(any())).thenReturn(1);
         when(sessionRepository.findByToken(anyString())).thenAnswer(a -> Optional.ofNullable(store.get(a.<String>getArgument(0))));
         when(sessionRepository.findByInvoiceIdAndStatus(anyLong(), anyString())).thenAnswer(a ->
                 store.values().stream().filter(s -> s.getInvoiceId().equals(a.getArgument(0)) && s.getStatus().equals(a.getArgument(1))).toList());
@@ -202,6 +209,17 @@ class PaymentGatewayServiceTest {
         SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken("someone_else", "n/a", "CUSTOMER"));
         ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> service.view(second));
         assertEquals(HttpStatus.FORBIDDEN.value(), e.getStatusCode().value());
+    }
+
+    @Test
+    void aSecondClickWhileTheFirstIsChargingIsRefused() {
+        String token = openSession("5000.00", 0);
+        // The first click has claimed the session in the database; this one gets 0 rows back.
+        doReturn(0).when(sessionRepository).claim(any());
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> service.pay(token, card("4242 4242 4242 4242")));
+        assertEquals(HttpStatus.CONFLICT.value(), e.getStatusCode().value());
+        verify(invoiceService, never()).recordGatewayPayment(anyLong(), any(), anyInt(), any());
     }
 
     @Test
