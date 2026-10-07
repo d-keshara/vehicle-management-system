@@ -293,6 +293,34 @@ public class ServiceBookingService {
         return saved;
     }
 
+    // Confirmed jobs of a technician that start in [from, to) but are no longer covered
+    // by the roster (approved leave, shift deleted or moved): they go back to the
+    // manager's "to assign" list instead of staying with someone who isn't working then.
+    // Called by RosterService after the roster change is saved; returns the job refs.
+    @Transactional
+    public List<String> releaseUncoveredJobs(String technicianUsername, LocalDateTime from, LocalDateTime to, String why) {
+        List<String> released = new ArrayList<>();
+        if (technicianUsername == null) return released;
+        for (ServiceBooking b : serviceBookingRepository.findActiveNear(List.of(ServiceBooking.CONFIRMED), from, to)) {
+            if (!technicianUsername.equals(b.getAssignedTechnicianUsername())) continue;
+            LocalDateTime start = b.getPreferredDate();
+            if (!onLeave(technicianUsername, start.toLocalDate()) && rosteredShift(technicianUsername, start).isPresent()) continue;
+
+            String techName = b.getTechnicianName();
+            b.setAssignedTechnicianUsername(null);
+            b.setTechnicianName(null);
+            b.setAssignedServiceBay(null);
+            b.setAssignedBy(null);
+            b.setAssignedAt(null);
+            b.setStatus(ServiceBooking.PENDING);
+            ServiceBooking saved = serviceBookingRepository.save(b);
+            record(saved, "UNASSIGNED", ServiceBooking.CONFIRMED, ServiceBooking.PENDING, techName + " is no longer rostered then: " + why);
+            auditLogService.logAction("JOB_UNASSIGNED", ref(saved) + " returned to the assignment queue (" + techName + ": " + why + ")");
+            released.add(ref(saved));
+        }
+        return released;
+    }
+
     // Work on a job needs the manager's allocation on record, whoever is asking.
     private void requireAllocated(ServiceBooking b) {
         if (b.getAssignedBy() == null || b.getAssignedTechnicianUsername() == null) {

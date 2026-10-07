@@ -56,6 +56,8 @@ public class RosterService {
     @Autowired private UserAccountRepository userAccountRepository;
     @Autowired private AuditLogService auditLogService;
     @Autowired private EmailService emailService;
+    // Jobs follow the roster: a technician taken off a shift (leave, delete, move) gives their jobs back.
+    @Autowired private ServiceBookingService serviceBookingService;
 
     @Value("${autocare.roster.bays:Bay 1 - Hydraulic Lift,Bay 2 - Alignment & Suspension,Bay 3 - Electrical Diagnostics,Bay 4 - Quick Express Lube}")
     private List<String> bays;
@@ -237,6 +239,8 @@ public class RosterService {
         ShiftBlock block = ShiftBlock.parse(req.shiftType());
         UserAccount person = schedulablePerson(auth, req.staffUsername());
         if (date.isBefore(LocalDate.now())) throw new IllegalArgumentException("Can't schedule a shift in the past.");
+        // Today's NIGHT block (00:00-08:00) at 10:00 has already ended; it would only be marked absent.
+        if (!block.endOn(date).isAfter(LocalDateTime.now())) throw new IllegalArgumentException("That shift has already ended - choose a later shift or date.");
 
         String assignment = validateSlot(person, date, block, req.assignment(), null);
 
@@ -273,7 +277,13 @@ public class RosterService {
             throw new IllegalArgumentException("Can't move a shift into the past.");
         }
 
+        if (!date.equals(shift.getShiftDate()) || block != shift.getBlock()) {
+            if (!block.endOn(date).isAfter(LocalDateTime.now())) throw new IllegalArgumentException("That shift has already ended - choose a later shift or date.");
+        }
+
         String before = describe(shift);
+        String oldUsername = shift.getStaffUsername();
+        LocalDateTime oldStart = shift.getScheduledStart(), oldEnd = shift.getScheduledEnd();
         String assignment = validateSlot(person, date, block, req.assignment(), id);
         boolean personChanged = !person.getUsername().equals(shift.getStaffUsername());
 
@@ -289,6 +299,7 @@ public class RosterService {
         StaffShift saved = shiftRepository.save(shift);
 
         auditLogService.logAction("SHIFT_UPDATED", before + " -> " + describe(saved) + (personChanged ? " (reassigned)" : ""));
+        if (oldStart != null) serviceBookingService.releaseUncoveredJobs(oldUsername, oldStart, oldEnd, "shift changed");
         return saved;
     }
 
@@ -301,6 +312,9 @@ public class RosterService {
         }
         shiftRepository.delete(shift);
         auditLogService.logAction("SHIFT_DELETED", describe(shift));
+        if (shift.getScheduledStart() != null) {
+            serviceBookingService.releaseUncoveredJobs(shift.getStaffUsername(), shift.getScheduledStart(), shift.getScheduledEnd(), "shift deleted");
+        }
     }
 
     // Copies every active shift of one week into another, skipping anything that
@@ -513,12 +527,16 @@ public class RosterService {
                 cancelled++;
             }
         }
-        auditLogService.logAction("LEAVE_APPROVED", leave.getStaffName() + " " + leave.getFromDate() + " to " + leave.getToDate() + "; " + cancelled + " shifts cancelled");
+        List<String> jobsReleased = serviceBookingService.releaseUncoveredJobs(leave.getStaffUsername(),
+                leave.getFromDate().atStartOfDay(), leave.getToDate().plusDays(1).atStartOfDay(), "approved leave #" + leave.getLeaveId());
+        auditLogService.logAction("LEAVE_APPROVED", leave.getStaffName() + " " + leave.getFromDate() + " to " + leave.getToDate() + "; " + cancelled + " shifts cancelled"
+                + (jobsReleased.isEmpty() ? "" : "; jobs back to assign: " + String.join(", ", jobsReleased)));
         notifyLeave(leave, cancelled);
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("leave", leave);
         out.put("shiftsCancelled", cancelled);
+        out.put("jobsReleased", jobsReleased);
         return out;
     }
 
