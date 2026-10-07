@@ -239,7 +239,7 @@ public class ComplaintService {
         record(saved, "RESOLVED", previous, Complaint.RESOLVED, resolution, false);
         auditLogService.logAction("TICKET_RESOLVED", ref(saved) + " resolved for: " + saved.getCustomer().getName());
         notifyCustomer(saved, "Your ticket has been resolved",
-                "Your support ticket has been marked as resolved. If the problem continues, reply through the Support page and we'll reopen it.",
+                "Your support ticket has been marked as resolved. If the problem continues, raise a new request on the Support page and mention " + ref(saved) + ", or contact us and we'll reopen it.",
                 resolution);
         return saved;
     }

@@ -1,5 +1,7 @@
 package com.lankaautocare.api.service;
 
+import com.lankaautocare.api.security.SignupRules;
+
 import com.lankaautocare.api.entity.CustomerProfile;
 import com.lankaautocare.api.entity.ServiceBooking;
 import com.lankaautocare.api.entity.UserAccount;
@@ -45,13 +47,13 @@ public class CustomerProfileService {
     // --- CRO: register / edit customers ------------------------------------
 
     public CustomerProfile registerCustomer(CustomerProfile customer) {
-        String email = required(customer.getEmail(), "Email").toLowerCase();
+        String email = validEmail(customer.getEmail());
         if (customerProfileRepository.findFirstByEmailIgnoreCase(email).isPresent()) {
             throw new IllegalArgumentException("A customer with this email already exists.");
         }
 
         CustomerProfile profile = new CustomerProfile();
-        profile.setName(required(customer.getName(), "Name"));
+        profile.setName(validName(customer.getName()));
         profile.setEmail(email);
         profile.setVehicleRegNo(uniqueVehicle(customer.getVehicleRegNo(), null));
         profile.setContactNumber(validPhone(customer.getContactNumber()));
@@ -72,11 +74,11 @@ public class CustomerProfileService {
         CustomerProfile profile = customerProfileRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Customer not found."));
 
-        if (changes.getName() != null) profile.setName(required(changes.getName(), "Name"));
+        if (changes.getName() != null) profile.setName(validName(changes.getName()));
         if (changes.getContactNumber() != null) profile.setContactNumber(validPhone(changes.getContactNumber()));
         if (changes.getVehicleRegNo() != null) profile.setVehicleRegNo(uniqueVehicle(changes.getVehicleRegNo(), profile.getCustomerID()));
         if (changes.getEmail() != null) {
-            String email = required(changes.getEmail(), "Email").toLowerCase();
+            String email = validEmail(changes.getEmail());
             Optional<CustomerProfile> clash = customerProfileRepository.findFirstByEmailIgnoreCase(email);
             if (clash.isPresent() && !clash.get().getCustomerID().equals(id)) {
                 throw new IllegalArgumentException("Another customer already uses this email.");
@@ -140,7 +142,7 @@ public class CustomerProfileService {
         CustomerProfile profile = findForUser(username)
                 .orElseThrow(() -> new IllegalArgumentException("Complete your customer profile first."));
 
-        if (changes.getName() != null) profile.setName(required(changes.getName(), "Name"));
+        if (changes.getName() != null) profile.setName(validName(changes.getName()));
         if (changes.getContactNumber() != null) profile.setContactNumber(validPhone(changes.getContactNumber()));
         if (changes.getVehicleRegNo() != null) profile.setVehicleRegNo(uniqueVehicle(changes.getVehicleRegNo(), profile.getCustomerID()));
         // Email stays tied to the login and is changed through the account, not here.
@@ -178,6 +180,21 @@ public class CustomerProfileService {
         return value.trim();
     }
 
+    // Same name and email rules as sign-up (SignupRules).
+    private static String validName(String name) {
+        String value = SignupRules.tidyName(required(name, "Name"));
+        String problem = SignupRules.problemWithFullName(value);
+        if (problem != null) throw new IllegalArgumentException(problem);
+        return value;
+    }
+
+    private static String validEmail(String email) {
+        String value = SignupRules.tidyEmail(required(email, "Email"));
+        String problem = SignupRules.problemWithEmail(value);
+        if (problem != null) throw new IllegalArgumentException(problem);
+        return value;
+    }
+
     private static String validPhone(String phone) {
         String value = required(phone, "Contact number");
         if (!PHONE.matcher(value).matches()) {
@@ -191,6 +208,7 @@ public class CustomerProfileService {
     private String uniqueVehicle(String regNo, Long ownerId) {
         String value = required(regNo, "Vehicle registration").toUpperCase().replaceAll("\\s+", " ");
         if (value.length() > 20) throw new IllegalArgumentException("Vehicle registration is too long.");
+        if (!value.matches("[A-Z0-9 -]{3,20}")) throw new IllegalArgumentException("Vehicle registration can only use letters, numbers, spaces and dashes (e.g. CAB-1234).");
         Optional<CustomerProfile> clash = customerProfileRepository.findFirstByVehicleRegNoIgnoreCase(value);
         if (clash.isPresent() && !clash.get().getCustomerID().equals(ownerId)) {
             throw new IllegalArgumentException("This vehicle is already registered to another customer.");

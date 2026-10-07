@@ -66,8 +66,11 @@ public class LoyaltyService {
     // Spend points against a bill. Only the available balance goes down — lifetime
     // points (which decide the tier) are untouched, so redeeming never costs a tier.
     @Transactional
-    public void redeem(CustomerProfile profile, int points, String reference) {
+    public void redeem(CustomerProfile customer, int points, String reference) {
         if (points <= 0) throw new IllegalArgumentException("Enter the number of points to redeem.");
+        // Re-read under a row lock so the balance check and the deduction can't interleave.
+        CustomerProfile profile = customerProfileRepository.findByIdForUpdate(customer.getCustomerID())
+                .orElseThrow(() -> new IllegalArgumentException("Customer not found."));
         if (points > profile.getLoyaltyPoints()) {
             throw new IllegalArgumentException(profile.getName() + " only has " + profile.getLoyaltyPoints() + " points.");
         }
@@ -114,7 +117,7 @@ public class LoyaltyService {
     // adjustments count towards membership tier; negative ones reverse it.
     @Transactional
     public CustomerProfile adjust(Long customerId, int points, String reason) {
-        CustomerProfile profile = customerProfileRepository.findById(customerId)
+        CustomerProfile profile = customerProfileRepository.findByIdForUpdate(customerId)
                 .orElseThrow(() -> new IllegalArgumentException("Customer not found."));
         if (points == 0) throw new IllegalArgumentException("Enter a non-zero number of points.");
         if (Math.abs(points) > MAX_ADJUSTMENT) throw new IllegalArgumentException("A single adjustment can't exceed " + MAX_ADJUSTMENT + " points.");
