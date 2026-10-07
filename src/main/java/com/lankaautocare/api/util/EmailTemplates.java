@@ -177,6 +177,17 @@ public final class EmailTemplates {
     }
 
     // --- building blocks ----------------------------------------------------
+    // --- Any plain-text message in the branded layout --------------------------
+    // Used for the simpler notices (receipt and payslip covers, leave decisions,
+    // low-stock alerts). The text is escaped; blank lines start a new paragraph.
+    public static String plainAsHtml(String subject, String text) {
+        StringBuilder body = new StringBuilder();
+        for (String para : (text == null ? "" : text.trim()).split("\n\\s*\n")) {
+            if (!para.isBlank()) body.append(p(esc(para.trim()).replace("\n", "<br>")));
+        }
+        return wrap(subject, body.toString());
+    }
+
     private static String wrap(String title, String content) {
         return "<!DOCTYPE html><html><head><meta charset=\"UTF-8\"><title>" + esc(title) + "</title></head>"
                 + "<body style=\"margin:0;padding:0;background:#f1f5f9;font-family:Segoe UI,Helvetica,Arial,sans-serif;color:#0f172a;\">"

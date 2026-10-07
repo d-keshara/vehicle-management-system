@@ -1,5 +1,7 @@
 package com.lankaautocare.api.service;
 
+import com.lankaautocare.api.util.EmailTemplates;
+
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,11 +23,12 @@ public class EmailService {
         if (toEmail == null || toEmail.isBlank()) return false;
         try {
             MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, false);
-            helper.setFrom("autolankamailserver@gmail.com");
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+            helper.setFrom("autolankamailserver@gmail.com", "Lanka Auto Care");
             helper.setTo(toEmail);
             helper.setSubject(subject);
-            helper.setText(body);
+            // Same branded layout as the other emails, with the text as the plain alternative.
+            helper.setText(body, EmailTemplates.plainAsHtml(subject, body));
             mailSender.send(message);
             return true;
         } catch (Exception e) {
@@ -57,12 +60,12 @@ public class EmailService {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             // True indicates we are attaching a multipart file
-            MimeMessageHelper helper = new MimeMessageHelper(message, true);
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
-            helper.setFrom("autolankamailserver@gmail.com");
+            helper.setFrom("autolankamailserver@gmail.com", "Lanka Auto Care");
             helper.setTo(toEmail);
             helper.setSubject(subject);
-            helper.setText(body);
+            helper.setText(body, EmailTemplates.plainAsHtml(subject, body));
 
             // Attach the PDF dynamically from memory (no need to save it to the hard drive!)
             ByteArrayResource pdfAttachment = new ByteArrayResource(pdfBytes);
@@ -71,7 +74,7 @@ public class EmailService {
             mailSender.send(message);
             System.out.println("Email sent successfully to: " + toEmail);
 
-        } catch (MessagingException e) {
+        } catch (MessagingException | java.io.UnsupportedEncodingException e) {
             System.err.println("Failed to send email to " + toEmail);
             e.printStackTrace();
         }

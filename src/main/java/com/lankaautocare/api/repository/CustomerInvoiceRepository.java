@@ -26,6 +26,12 @@ public interface CustomerInvoiceRepository extends JpaRepository<CustomerInvoice
     @org.springframework.data.jpa.repository.Query("SELECT i FROM CustomerInvoice i WHERE i.invoiceNumber = :invoiceNumber")
     Optional<CustomerInvoice> findByInvoiceNumberForUpdate(@org.springframework.data.repository.query.Param("invoiceNumber") String invoiceNumber);
 
+    // Row lock for taking a payment: a second payment on the same bill waits, then
+    // sees it already paid (instead of both racing into a database deadlock).
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("SELECT i FROM CustomerInvoice i WHERE i.invoiceId = :id")
+    Optional<CustomerInvoice> findByIdForUpdate(@org.springframework.data.repository.query.Param("id") Long id);
+
     List<CustomerInvoice> findByStatusInOrderByIssuedAtAsc(Collection<String> statuses);
 
     List<CustomerInvoice> findTop300ByOrderByIssuedAtDesc();

@@ -169,7 +169,7 @@ public class InvoiceService {
     @Transactional
     public Map<String, Object> recordPayment(Long invoiceId, PaymentRequest req) {
         requireRole(COLLECTORS, "Only the finance office can record payments.");
-        CustomerInvoice inv = openInvoice(invoiceId);
+        CustomerInvoice inv = lockedOpenInvoice(invoiceId);
         String method = req.method() == null ? "" : req.method().trim().toUpperCase();
 
         InvoicePayment pointsPayment = null;
@@ -229,7 +229,7 @@ public class InvoiceService {
     @Transactional
     public InvoicePayment recordGatewayPayment(Long invoiceId, BigDecimal charge, int points, SimulatedGateway.Result result) {
         Authentication auth = auth();
-        CustomerInvoice inv = openInvoice(invoiceId);
+        CustomerInvoice inv = lockedOpenInvoice(invoiceId);
         if (!auth.getName().equals(inv.getCustomerUsername())) throw forbidden("This isn't your bill.");
         if (charge.compareTo(inv.getBalanceDue()) > 0) throw bad(inv.getInvoiceNumber() + " now has only Rs. " + inv.getBalanceDue() + " left to pay.");
 
@@ -536,7 +536,16 @@ public class InvoiceService {
     }
 
     private CustomerInvoice openInvoice(Long id) {
-        CustomerInvoice inv = invoiceRepository.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invoice not found."));
+        return requireUnpaid(invoiceRepository.findById(id));
+    }
+
+    // Same, with the bill row locked until the payment is saved (call inside a transaction).
+    private CustomerInvoice lockedOpenInvoice(Long id) {
+        return requireUnpaid(invoiceRepository.findByIdForUpdate(id));
+    }
+
+    private CustomerInvoice requireUnpaid(Optional<CustomerInvoice> found) {
+        CustomerInvoice inv = found.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invoice not found."));
         if (CustomerInvoice.PAID.equals(inv.getStatus())) throw bad(inv.getInvoiceNumber() + " is already paid.");
         return inv;
     }
