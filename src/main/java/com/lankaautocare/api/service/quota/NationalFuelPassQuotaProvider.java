@@ -44,7 +44,7 @@ public class NationalFuelPassQuotaProvider implements FuelQuotaProvider {
             throw bad("The National Fuel Pass reference can only hold letters, digits and - / . # (40 at most).");
 
         // <-- An official API call would go here, replacing the attendant's confirmation.
-        return new QuotaClearance(NATIONAL_FUEL_PASS, vehicle, null, reference);
+        return new QuotaClearance(NATIONAL_FUEL_PASS, vehicle, reference);
     }
 
     private static ResponseStatusException bad(String msg) {

@@ -1,6 +1,7 @@
 package com.lankaautocare.api.service;
 
 import com.lankaautocare.api.entity.CustomerProfile;
+import com.lankaautocare.api.entity.FuelSale;
 import com.lankaautocare.api.entity.LoyaltyTransaction;
 import com.lankaautocare.api.entity.ServiceBooking;
 import com.lankaautocare.api.repository.CustomerProfileRepository;
@@ -15,7 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.*;
 
-// Loyalty & membership: earning points on paid service bills, CRO adjustments,
+// Loyalty & membership: earning points on paid service bills and on fuel bought
+// with the rewards card, CRO adjustments,
 // the points ledger, and the membership overview for the CRM desk.
 @Service
 public class LoyaltyService {
@@ -52,9 +54,38 @@ public class LoyaltyService {
         int points = (int) Math.floor(eligibleAmount / rupeesPerPoint);
         if (profile.isEmpty() || points <= 0) return 0;
 
-        apply(profile.get(), LoyaltyTransaction.EARNED, points, booking.getBookingID(),
+        apply(profile.get(), LoyaltyTransaction.EARNED, points, booking.getBookingID(), null,
                 "Paid service bill for Job #" + booking.getBookingID() + " (Rs. " + String.format("%.2f", eligibleAmount) + ")");
         return points;
+    }
+
+    // Fuel bought with the rewards card: points per litre as set by the CRO. Each sale
+    // is credited at most once. Returns the points awarded.
+    @Transactional
+    public int awardFuelPoints(FuelSale sale, CustomerProfile customer) {
+        int perLitre = settingsService.get().getFuelPointsPerLitre();
+        if (sale.getSaleId() == null || customer == null || perLitre <= 0) return 0;
+        if (transactionRepository.findFirstByFuelSaleIdAndType(sale.getSaleId(), LoyaltyTransaction.FUEL_EARNED).isPresent()) return 0;
+        int points = (int) Math.floor(sale.getLitersPumped() * perLitre);
+        if (points <= 0) return 0;
+
+        CustomerProfile profile = customerProfileRepository.findByIdForUpdate(customer.getCustomerID()).orElse(customer);
+        apply(profile, LoyaltyTransaction.FUEL_EARNED, points, null, sale.getSaleId(),
+                "Fuel sale #" + sale.getSaleId() + ": " + sale.getLitersPumped() + " L of " + sale.getFuelType());
+        return points;
+    }
+
+    // A voided fuel sale takes its points back. Points already spent can't be taken
+    // back, so at most the current balance is removed.
+    @Transactional
+    public void reverseFuelPoints(FuelSale sale) {
+        Optional<LoyaltyTransaction> earned = transactionRepository.findFirstByFuelSaleIdAndType(sale.getSaleId(), LoyaltyTransaction.FUEL_EARNED);
+        if (earned.isEmpty() || transactionRepository.findFirstByFuelSaleIdAndType(sale.getSaleId(), LoyaltyTransaction.FUEL_REVERSED).isPresent()) return;
+        CustomerProfile profile = customerProfileRepository.findByIdForUpdate(earned.get().getCustomerId()).orElse(null);
+        if (profile == null) return;
+        int points = Math.min(earned.get().getPoints(), profile.getLoyaltyPoints());
+        if (points <= 0) return;
+        apply(profile, LoyaltyTransaction.FUEL_REVERSED, -points, null, sale.getSaleId(), "Fuel sale #" + sale.getSaleId() + " was voided");
     }
 
     // --- Redeeming ------------------------------------------------------------------
@@ -128,7 +159,7 @@ public class LoyaltyService {
             throw new IllegalArgumentException("Customer only has " + profile.getLoyaltyPoints() + " points.");
         }
 
-        apply(profile, LoyaltyTransaction.ADJUSTMENT, points, null, why);
+        apply(profile, LoyaltyTransaction.ADJUSTMENT, points, null, null, why);
         return profile;
     }
 
@@ -194,7 +225,7 @@ public class LoyaltyService {
         return profile;
     }
 
-    private void apply(CustomerProfile profile, String type, int points, Long bookingId, String reason) {
+    private void apply(CustomerProfile profile, String type, int points, Long bookingId, Long fuelSaleId, String reason) {
         String tierBefore = profile.getMembershipTier();
         profile.setLoyaltyPoints(profile.getLoyaltyPoints() + points);
         profile.setLifetimePoints(Math.max(0, profile.getLifetimePoints() + points));
@@ -206,12 +237,14 @@ public class LoyaltyService {
         tx.setPoints(points);
         tx.setBalanceAfter(profile.getLoyaltyPoints());
         tx.setBookingId(bookingId);
+        tx.setFuelSaleId(fuelSaleId);
         tx.setReason(reason);
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         tx.setPerformedBy(auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getName()) ? auth.getName() : "SYSTEM_AUTO");
         transactionRepository.save(tx);
 
-        auditLogService.logAction(LoyaltyTransaction.EARNED.equals(type) ? "LOYALTY_EARNED" : "LOYALTY_ADJUSTED",
+        boolean earned = LoyaltyTransaction.EARNED.equals(type) || LoyaltyTransaction.FUEL_EARNED.equals(type);
+        auditLogService.logAction(earned ? "LOYALTY_EARNED" : "LOYALTY_ADJUSTED",
                 profile.getName() + ": " + (points > 0 ? "+" : "") + points + " points (" + reason + ")");
         if (!tierBefore.equals(profile.getMembershipTier())) {
             auditLogService.logAction("MEMBERSHIP_CHANGED", profile.getName() + " moved from " + tierBefore + " to " + profile.getMembershipTier());

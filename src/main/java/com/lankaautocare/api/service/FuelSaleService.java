@@ -1,5 +1,6 @@
 package com.lankaautocare.api.service;
 
+import com.lankaautocare.api.entity.FuelPass;
 import com.lankaautocare.api.entity.FuelSale;
 import com.lankaautocare.api.service.quota.FuelQuotaProvider.QuotaClearance;
 import com.lankaautocare.api.service.quota.FuelQuotaProvider.QuotaRequest;
@@ -51,6 +52,12 @@ public class FuelSaleService {
 
     @Autowired
     private FuelQuotaService fuelQuotaService;
+
+    @Autowired
+    private FuelPassService fuelPassService;
+
+    @Autowired
+    private LoyaltyService loyaltyService;
 
     // Sanity cap on a single pump transaction — well above any real vehicle
     // tank, low enough to catch a slipped decimal point.
@@ -109,12 +116,11 @@ public class FuelSaleService {
         return processFuelSale(fuelType, requestedPump, litersPumped, paymentMethod, vehicleRegNo, fuelPassCode, false, null);
     }
 
-    // The sale needs a quota clearance (see FuelQuotaService), from one of:
-    //  - fuelPassCode: our own pass QR, scanned at the pump. The litres must fit in its
-    //    remaining week and the vehicle number is taken from the pass.
-    //  - nationalConfirmed: the attendant deducted the litres in the official National
-    //    Fuel Pass app; vehicleRegNo and the optional nationalReference are recorded.
-    // With neither (and quota not required) vehicleRegNo is just an optional note.
+    // The sale needs a quota clearance (see FuelQuotaService): nationalConfirmed means the
+    // attendant deducted the litres in the official National Fuel Pass app; vehicleRegNo
+    // and the optional nationalReference are recorded.
+    // fuelPassCode is our own rewards card QR, optional: it fills in the vehicle number and
+    // earns the card's owner loyalty points on the litres. It never limits the sale.
     @Transactional
     public FuelSale processFuelSale(String fuelType, Integer requestedPump, Double litersPumped, String paymentMethod, String vehicleRegNo,
                                     String fuelPassCode, boolean nationalConfirmed, String nationalReference) {
@@ -132,12 +138,15 @@ public class FuelSaleService {
             throw new RuntimeException("A single sale can't exceed " + maxLitersPerSale + "L. Check the amount entered.");
 
         QuotaClearance quota;
+        FuelPass card;
         try {
-            quota = fuelQuotaService.authorise(new QuotaRequest(fuelPassCode, vehicle, litersPumped, nationalConfirmed, nationalReference));
+            quota = fuelQuotaService.authorise(new QuotaRequest(vehicle, litersPumped, nationalConfirmed, nationalReference));
+            card = fuelPassCode == null || fuelPassCode.isBlank() ? null : fuelPassService.forSale(fuelPassCode);
         } catch (org.springframework.web.server.ResponseStatusException e) {
             throw new RuntimeException(e.getReason());
         }
         if (quota != null) vehicle = quota.vehicleRegNo();
+        if (card != null) vehicle = card.getVehicleRegNo();
 
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         String currentUsername = auth.getName();
@@ -191,8 +200,8 @@ public class FuelSaleService {
         sale.setUnitPrice(unitPrice);
         sale.setPaymentMethod(method);
         sale.setVehicleRegNo(vehicle);
+        if (card != null) sale.setFuelPassId(card.getPassId());
         if (quota != null) {
-            sale.setFuelPassId(quota.fuelPassId());
             sale.setQuotaSource(quota.source());
             sale.setQuotaReference(quota.reference());
         }
@@ -208,6 +217,10 @@ public class FuelSaleService {
         auditLogService.logAction("FUEL_SALE", "Attendant " + shift.getAttendantUsername() + " sold " + litersPumped + "L of "
                 + tank.getFuelType() + " at Pump " + shift.getPumpNumber() + " for Rs." + secureTotalCost + " (" + method + ")" + coverNote);
 
+        if (card != null) {
+            savedSale.setPointsEarned(fuelPassService.customerFor(card)
+                    .map(customer -> loyaltyService.awardFuelPoints(savedSale, customer)).orElse(0));
+        }
         return savedSale;
     }
 
@@ -266,6 +279,7 @@ public class FuelSaleService {
         sale.setVoidedBy(currentUsername);
         sale.setVoidedAt(LocalDateTime.now());
         FuelSale saved = fuelSaleRepository.save(sale);
+        loyaltyService.reverseFuelPoints(saved);
 
         auditLogService.logAction("FUEL_SALE_VOIDED", "Supervisor " + currentUsername + " voided sale #" + saleId
                 + ". Reason: " + voidReason.trim() + ". " + sale.getLitersPumped() + "L restored.");

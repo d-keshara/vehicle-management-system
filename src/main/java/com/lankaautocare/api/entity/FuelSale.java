@@ -46,12 +46,13 @@ public class FuelSale {
     @Column(nullable = true, length = 20)
     private String vehicleRegNo;
 
-    // The fuel pass scanned for this sale; its litres count against that pass's weekly quota.
+    // The fuel rewards card scanned for this sale; its owner earns points on the litres.
     @Column(nullable = true)
     private Long fuelPassId;
 
-    // Which quota authority cleared this sale: LOCAL_PASS (our QR pass, checked here) or
-    // NATIONAL_FUEL_PASS (deducted by the attendant in the official app — attested, not checked).
+    // Which quota authority cleared this sale: NATIONAL_FUEL_PASS (deducted by the attendant
+    // in the official app — attested, not checked). LOCAL_PASS only on sales from before the
+    // station dropped its own quota.
     @Column(nullable = true, length = 30)
     private String quotaSource;
 
@@ -90,6 +91,11 @@ public class FuelSale {
 
     @Column(nullable = true)
     private LocalDateTime voidedAt;
+
+    // Loyalty points the rewards card earned on this sale. Only set in the response
+    // to the sale itself, so the pump screen can tell the driver; the ledger keeps the record.
+    @Transient
+    private Integer pointsEarned;
 
     public boolean isVoided() {
         return "VOIDED".equals(status);

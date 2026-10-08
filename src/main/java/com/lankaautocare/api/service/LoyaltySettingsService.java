@@ -24,6 +24,7 @@ public class LoyaltySettingsService {
 
     private static final int MAX_RUPEES_PER_POINT = 100_000;
     private static final int MAX_THRESHOLD = 10_000_000;
+    private static final int MAX_FUEL_POINTS_PER_LITRE = 100;
 
     @Autowired private LoyaltySettingsRepository settingsRepository;
     @Autowired private CustomerProfileRepository customerProfileRepository;
@@ -81,7 +82,12 @@ public class LoyaltySettingsService {
             throw new IllegalArgumentException("A point must be worth between Rs. 0.01 and Rs. 1,000 when redeemed.");
         }
 
+        // Older clients don't send the fuel rate: keep the current one.
         LoyaltySettings s = get();
+        int fuelRate = changes.fuelPointsPerLitreOrNull() == null ? s.getFuelPointsPerLitre() : changes.fuelPointsPerLitreOrNull();
+        if (fuelRate < 0 || fuelRate > MAX_FUEL_POINTS_PER_LITRE) {
+            throw new IllegalArgumentException("Fuel points must be between 0 and " + MAX_FUEL_POINTS_PER_LITRE + " per litre (0 turns fuel points off).");
+        }
         String before = describe(s);
 
         List<CustomerProfile> members = customerProfileRepository.findAll();
@@ -98,6 +104,7 @@ public class LoyaltySettingsService {
         s.setGoldPoints(gold);
         s.setPlatinumPoints(platinum);
         s.setPointValue(Math.round(pointValue * 100) / 100.0);
+        s.setFuelPointsPerLitre(fuelRate);
         s.setUpdatedBy(SecurityContextHolder.getContext().getAuthentication().getName());
         s.setUpdatedAt(LocalDateTime.now());
         LoyaltySettings saved = settingsRepository.save(s);
@@ -120,6 +127,7 @@ public class LoyaltySettingsService {
     private static String describe(LoyaltySettings s) {
         return "Rs." + s.getRupeesPerPoint() + "/pt, Silver " + s.getSilverPoints()
                 + ", Gold " + s.getGoldPoints() + ", Platinum " + s.getPlatinumPoints()
-                + ", 1pt = Rs." + s.getPointValue() + " when redeemed";
+                + ", 1pt = Rs." + s.getPointValue() + " when redeemed"
+                + ", " + s.getFuelPointsPerLitre() + "pt per litre of fuel";
     }
 }

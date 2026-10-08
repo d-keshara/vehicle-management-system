@@ -15,8 +15,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Supplier;
 
-// Fuel passes: scanned at the pump by attendants, issued and suspended by the
-// fuel supervisor, and held by customers for their own vehicle.
+// Fuel rewards cards (QR): scanned at the pump by attendants to earn loyalty points,
+// issued and suspended by the fuel supervisor, and held by customers for their own vehicle.
 @RestController
 @RequestMapping("/api/fuel-pass")
 public class FuelPassController {
@@ -45,7 +45,7 @@ public class FuelPassController {
         return SecurityContextHolder.getContext().getAuthentication().getName();
     }
 
-    // Quota table, when the week resets, and which quota providers the station uses.
+    // Points per litre, and whether a National Fuel Pass deduction is required at the pump.
     @GetMapping("/settings")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> settings() {
@@ -56,7 +56,7 @@ public class FuelPassController {
         });
     }
 
-    // What the attendant sees after scanning: vehicle, quota and litres left.
+    // What the attendant sees after scanning: vehicle and who earns the points.
     @GetMapping("/lookup")
     @PreAuthorize("hasAnyAuthority(" + FORECOURT + ")")
     public ResponseEntity<?> lookup(@RequestParam String code) {
@@ -89,7 +89,7 @@ public class FuelPassController {
 
     @PostMapping("/my")
     @PreAuthorize("hasAuthority('CUSTOMER')")
-    public ResponseEntity<?> issueMine(@RequestBody Map<String, String> body) {
-        return run(() -> fuelPassService.issueMine(currentUser(), body.get("vehicleCategory")));
+    public ResponseEntity<?> issueMine() {
+        return run(() -> fuelPassService.issueMine(currentUser()));
     }
 }

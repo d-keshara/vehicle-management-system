@@ -40,6 +40,20 @@ public class LoyaltySettings {
         return pointValue == null || pointValue <= 0 ? 1.0 : pointValue;
     }
 
+    // Points per litre of fuel bought with the rewards card. Nullable so the
+    // existing settings row migrates; treated as 1 until set.
+    @Column(nullable = true)
+    private Integer fuelPointsPerLitre;
+
+    public int getFuelPointsPerLitre() {
+        return fuelPointsPerLitre == null || fuelPointsPerLitre < 0 ? 1 : fuelPointsPerLitre;
+    }
+
+    // The value as sent, so an update that leaves it out can keep the current rate.
+    public Integer fuelPointsPerLitreOrNull() {
+        return fuelPointsPerLitre;
+    }
+
     private String updatedBy;
 
     private LocalDateTime updatedAt;

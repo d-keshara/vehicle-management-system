@@ -19,12 +19,6 @@ public interface FuelSaleRepository extends JpaRepository<FuelSale, Long> {
 
     List<FuelSale> findTop50ByVehicleRegNoIgnoreCaseOrderBySaleIdDesc(String vehicleRegNo);
 
-    // Litres sold against one fuel pass since a point in time (voided sales don't count).
-    @Query("SELECT COALESCE(SUM(s.litersPumped), 0) FROM FuelSale s " +
-           "WHERE s.fuelPassId = :passId AND s.saleDate >= :since " +
-           "AND (s.status IS NULL OR s.status <> 'VOIDED')")
-    Double sumLitersForPassSince(@Param("passId") Long passId, @Param("since") LocalDateTime since);
-
     // Non-voided sales belonging to one shift. Sales recorded before shiftId
     // existed are matched the old way (same attendant, on/after shift start)
     // so shifts that were already open during the upgrade still reconcile.

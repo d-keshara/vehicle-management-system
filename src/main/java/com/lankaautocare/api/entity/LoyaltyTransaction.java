@@ -16,6 +16,8 @@ public class LoyaltyTransaction {
     public static final String EARNED = "EARNED";         // paid service bill
     public static final String ADJUSTMENT = "ADJUSTMENT"; // CRO goodwill bonus or correction
     public static final String REDEEMED = "REDEEMED";     // spent against an invoice at payment
+    public static final String FUEL_EARNED = "FUEL_EARNED";     // fuel bought with the rewards card
+    public static final String FUEL_REVERSED = "FUEL_REVERSED"; // that fuel sale was voided
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -38,6 +40,9 @@ public class LoyaltyTransaction {
 
     // Set for EARNED entries; one award per booking.
     private Long bookingId;
+
+    // Set for FUEL_EARNED / FUEL_REVERSED entries; one award per fuel sale.
+    private Long fuelSaleId;
 
     @Column(length = 300)
     private String reason;

@@ -5,10 +5,9 @@ import lombok.Data;
 
 import java.time.LocalDateTime;
 
-// A vehicle's fuel pass: the QR code a driver shows at the pump, carrying a
-// weekly fuel quota for the vehicle's category. Modelled on Sri Lanka's National
-// Fuel Pass, but kept entirely inside this system — it is not connected to the
-// government service, which offers no public interface.
+// A vehicle's fuel rewards card: the QR code a driver shows at the pump to earn
+// loyalty points on the litres bought. It carries no fuel quota — the government's
+// National Fuel Pass is the only quota, and it is deducted in the official app.
 @Entity
 @Data
 @Table(name = "fuel_pass")
@@ -31,10 +30,6 @@ public class FuelPass {
     // One pass per vehicle.
     @Column(nullable = false, unique = true, length = 20)
     private String vehicleRegNo;
-
-    // MOTORCYCLE, CAR, VAN ... decides the weekly quota (see FuelPassService).
-    @Column(nullable = false, length = 30)
-    private String vehicleCategory;
 
     private String ownerName;
 
