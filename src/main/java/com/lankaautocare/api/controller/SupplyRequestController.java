@@ -20,10 +20,8 @@ import org.springframework.web.bind.annotation.*;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
-
-// Spare-parts purchase orders. Suppliers are picked from the supplier
-// master (GET /api/suppliers/options?category=SPARE_PARTS); the old
-// /api/supply/suppliers list of raw login accounts is gone.
+// REST Controller for managing Spare-Parts Purchase Orders (Supply Requests).
+// Suppliers are picked from the supplier master database.
 @RestController
 @RequestMapping("/api/supply")
 public class SupplyRequestController {
@@ -45,6 +43,7 @@ public class SupplyRequestController {
 
     // Only these fields come from the client. Binding the entity directly
     // let a caller send an id (overwriting another order) or a status.
+    // DTO records to capture only expected incoming fields securely from the client.
     public record OrderRequest(Long supplierId, String partCode, Integer quantityRequested, Double agreedUnitPrice) {}
     public record DispatchRequest(Double confirmedUnitPrice) {}
     public record CancelRequest(String reason) {}
@@ -71,17 +70,24 @@ public class SupplyRequestController {
     @PostMapping("/order")
     @PreAuthorize("hasAnyAuthority('INVENTORY_MANAGER', 'SUPER_ADMIN')")
     public ResponseEntity<?> placeOrder(@RequestBody OrderRequest request) {
+        // Validate requested quantity
         if (request.quantityRequested() == null || request.quantityRequested() <= 0)
             return ResponseEntity.badRequest().body("Quantity must be greater than zero.");
+
+        // Validate agreed unit price
         if (request.agreedUnitPrice() == null || request.agreedUnitPrice() <= 0)
             return ResponseEntity.badRequest().body("Agreed unit price must be greater than zero.");
 
+        // Check if the part exists in the spare parts catalog
         Optional<SparePart> partOpt = sparePartService.findByCode(request.partCode());
         if (partOpt.isEmpty())
             return ResponseEntity.badRequest().body("No part with code " + request.partCode() + " exists in the catalog.");
+
+        // Check if the spare part is active and not discontinued
         if (!partOpt.get().getActive())
             return ResponseEntity.badRequest().body(partOpt.get().getName() + " is discontinued and can't be reordered.");
 
+        // Validate that the supplier exists and is approved for spare parts
         Supplier supplier;
         try {
             supplier = supplierService.requireOrderable(request.supplierId(), Supplier.SPARE_PARTS);
@@ -89,6 +95,7 @@ public class SupplyRequestController {
             return ResponseEntity.badRequest().body(e.getMessage());
         }
 
+        // Build and save the new purchase order
         SparePart part = partOpt.get();
         SupplyRequest order = new SupplyRequest();
         order.setSupplierId(supplier.getId());
@@ -112,12 +119,14 @@ public class SupplyRequestController {
     @Transactional
     @PutMapping("/{id}/dispatch")
     @PreAuthorize("hasAnyAuthority('SUPPLIER', 'SUPER_ADMIN')")
+
+    // Fetch order with a database lock to prevent concurrency issues
     public ResponseEntity<?> dispatchOrder(@PathVariable Long id, @RequestBody(required = false) DispatchRequest request) {
         Optional<SupplyRequest> reqOpt = supplyRequestRepository.findByIdForUpdate(id);
         if (reqOpt.isEmpty()) return ResponseEntity.badRequest().body("Order not found.");
         SupplyRequest req = reqOpt.get();
 
-        // Only the supplier the order was placed with may dispatch (and price) it.
+        // Ensure only the assigned supplier can dispatch this order
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (SupplierService.isSupplier(auth)) {
             try {
@@ -129,14 +138,15 @@ public class SupplyRequestController {
             }
         }
 
-        // Previously there was no status check: a RECEIVED order could be
-        // dispatched again and then received again — adding the stock twice
-        // and raising a second invoice.
+        // Ensure the order is in the correct state to be dispatched
         if (!"PENDING_DISPATCH".equals(req.getStatus()))
             return ResponseEntity.badRequest().body("Only orders awaiting dispatch can be dispatched.");
 
+        // Update with the supplier's confirmed real price if provided
         if (request != null && request.confirmedUnitPrice() != null) {
             if (request.confirmedUnitPrice() <= 0) return ResponseEntity.badRequest().body("Confirmed price must be greater than zero.");
+
+            // Log an audit trail if the price changed at dispatch time
             if (Math.abs(request.confirmedUnitPrice() - req.getAgreedUnitPrice()) > 0.005) {
                 auditLogService.logAction("PARTS_PRICE_CONFIRMED", String.format(
                         "Supplier %s changed PO-%05d unit price from Rs.%.2f to Rs.%.2f at dispatch.",
@@ -149,58 +159,62 @@ public class SupplyRequestController {
         return ResponseEntity.ok(supplyRequestRepository.save(req));
     }
 
-    // 3b. Manager cancels an order the supplier hasn't dispatched yet (wrong part,
-    // quantity or supplier). Kept with its reason, never deleted.
+    // 3b. Manager cancels an order before it is dispatched by the supplier.
     @Transactional
     @PutMapping("/{id}/cancel")
     @PreAuthorize("hasAnyAuthority('INVENTORY_MANAGER', 'SUPER_ADMIN')")
     public ResponseEntity<?> cancelOrder(@PathVariable Long id, @RequestBody(required = false) CancelRequest request) {
+
+        // Validate cancellation reason length
         String reason = request == null || request.reason() == null ? "" : request.reason().trim();
         if (reason.length() < 5 || reason.length() > 200)
             return ResponseEntity.badRequest().body("Give a reason for cancelling (5 to 200 characters).");
+
+        // Fetch order with a lock
         Optional<SupplyRequest> reqOpt = supplyRequestRepository.findByIdForUpdate(id);
         if (reqOpt.isEmpty()) return ResponseEntity.badRequest().body("Order not found.");
         SupplyRequest req = reqOpt.get();
+
+        // Can only cancel orders that are still pending dispatch
         if (!"PENDING_DISPATCH".equals(req.getStatus()))
             return ResponseEntity.badRequest().body("Only orders the supplier hasn't dispatched yet can be cancelled.");
         req.setStatus("CANCELLED");
         SupplyRequest saved = supplyRequestRepository.save(req);
+
+        // Record cancellation in audit logs
         auditLogService.logAction("PARTS_ORDER_CANCELLED", String.format("PO-%05d (%s x%d from %s) cancelled: %s",
                 req.getId(), req.getPartName(), req.getQuantityRequested(), req.getSupplierName(), reason));
         return ResponseEntity.ok(saved);
     }
 
-    // 4. Manager receives order -> Triggers Inventory & Finance Automation.
-    // Also accepts an optional new retail price — this is deliberately a
-    // *separate* decision from the supplier-confirmed cost above: the
-    // manager sets the markup, at the moment stock actually arrives.
-    // @Transactional: order status, stock and the new bill succeed or fail together.
+    // 4. Manager receives order -> Triggers Inventory update & Finance Accounts Payable automation.
     @Transactional
     @PutMapping("/{id}/receive")
     @PreAuthorize("hasAnyAuthority('INVENTORY_MANAGER', 'SUPER_ADMIN')")
     public ResponseEntity<?> receiveOrder(@PathVariable Long id, @RequestBody(required = false) ReceiveRequest request) {
-        // Locked: a second click waits, then finds RECEIVED and is refused - no double stock or bill.
+
+        // Locked: prevents double-clicks from adding stock or generating duplicate invoices
         Optional<SupplyRequest> reqOpt = supplyRequestRepository.findByIdForUpdate(id);
         if (reqOpt.isEmpty()) return ResponseEntity.badRequest().body("Order not found.");
 
         SupplyRequest req = reqOpt.get();
+
+        // Ensure the order was previously dispatched
         if (!"DISPATCHED".equals(req.getStatus())) {
             return ResponseEntity.badRequest().body("Only dispatched orders can be received.");
         }
 
+        // Update order status to received
         req.setStatus("RECEIVED");
         supplyRequestRepository.save(req);
 
-        // AUTOMATION A: Update Live Inventory Stock (recorded as a PURCHASE movement).
-        // Records the real price actually paid (the supplier-confirmed figure
-        // from dispatch), so the next restock request defaults from genuine cost.
+        // AUTOMATION A: Update live inventory stock levels (recorded as a PURCHASE movement)
         boolean inventoryUpdated = sparePartService.receivePurchase(
                 req.getPartCode(), req.getQuantityRequested(), req.getAgreedUnitPrice(),
                 request == null ? null : request.newRetailPrice(),
                 String.format("PO-%05d", req.getId())).isPresent();
 
-        // AUTOMATION B: Accounts Payable invoice for the supplier-confirmed
-        // value, linked to the supplier record, due on its payment terms.
+        // AUTOMATION B: Create Accounts Payable invoice for Finance department
         AccountsPayable invoice = new AccountsPayable();
         invoice.setSupplierName(req.getSupplierName());
         invoice.setSupplierId(req.getSupplierId());
@@ -208,11 +222,14 @@ public class SupplyRequestController {
         invoice.setTotalInvoiceAmount(req.getTotalExpectedValue());
         invoice.setAmountPaid(0.0);
         invoice.setStatus("UNPAID");
+
+        //Calculate due date based on supplier payment terms, or default to 30 days
         invoice.setDueDate(req.getSupplierId() != null
                 ? supplierService.dueDateFor(supplierService.require(req.getSupplierId()))
                 : java.time.LocalDate.now().plusDays(30));
         AccountsPayable saved = accountsPayableRepository.save(invoice);
 
+        // Handle warning if part code matched no active catalog item
         if (!inventoryUpdated) {
             return ResponseEntity.ok(
                     "Order received and invoice #" + saved.getInvoiceId() + " (Rs." + req.getTotalExpectedValue() + ") sent to Finance, " +

@@ -154,7 +154,7 @@ public class SupplierController {
     public ResponseEntity<?> getMyStatement() {
         return handle(() -> supplierService.getStatement(supplierService.currentSupplier().getId(), true));
     }
-    
+
 // Helper utility method to execute controller actions safely, catching security (403) and validation errors (400)
     private ResponseEntity<?> handle(Supplier<?> action) {
         try {
