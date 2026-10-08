@@ -43,7 +43,7 @@ public class ServiceBookingController {
         return body == null ? null : body.get(key);
     }
 
-    // --- Booking ---
+    //Booking
 
     @PostMapping
     @PreAuthorize("hasAnyAuthority('CUSTOMER', 'CUSTOMER_RELATIONS_OFFICER', " + MANAGERS + ")")
