@@ -488,7 +488,7 @@ public class ComplaintService {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, msg);
     }
 
-    private static ResponseStatusException forbidden(String msg) {
-        return new ResponseStatusException(HttpStatus.FORBIDDEN, msg);
+    private static ResponseStatusException forbidden(String message) {
+        return new ResponseStatusException(HttpStatus.FORBIDDEN, message);
     }
 }
