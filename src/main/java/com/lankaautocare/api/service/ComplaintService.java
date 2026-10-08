@@ -53,6 +53,7 @@ public class ComplaintService {
 
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a");
 
+    //------Dependency Injection Pattern--------------------------------
     @Autowired private ComplaintRepository complaintRepository;
     @Autowired private ComplaintEventRepository eventRepository;
     @Autowired private CustomerProfileRepository customerProfileRepository;
@@ -103,6 +104,7 @@ public class ComplaintService {
         // Only staff logging a ticket on a customer's behalf can set the priority.
         String priority = !isCustomer && PRIORITIES.contains(upper(request.getPriority())) ? upper(request.getPriority()) : "MEDIUM";
 
+        //-------CREATE--------------------------------
         Complaint ticket = new Complaint();
         ticket.setCustomer(customer);
         ticket.setCategory(category);
@@ -126,7 +128,7 @@ public class ComplaintService {
         return saved;
     }
 
-    // --- Read ------------------------------------------------------------------
+    // --- READ ------------------------------------------------------------------
 
     // Full-access roles see every ticket; department desks see only their own.
     public List<Complaint> listForCurrentUser() {
@@ -175,8 +177,7 @@ public class ComplaintService {
         return complaintTriageService.queue(ticketId);
     }
 
-    // --- Lifecycle actions -------------------------------------------------------
-
+    //------UPDATE----------------------------------------------------------------
     @Transactional
     public Complaint assign(Long ticketId, String deskName) {
         Authentication auth = auth();
@@ -265,6 +266,7 @@ public class ComplaintService {
         return saved;
     }
 
+    //--------DELETE----------------------------------------------------
     @Transactional
     public void delete(Long ticketId) {
         Complaint ticket = find(ticketId);
