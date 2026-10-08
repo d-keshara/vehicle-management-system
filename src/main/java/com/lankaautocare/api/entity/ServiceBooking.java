@@ -9,8 +9,9 @@ import java.time.LocalDateTime;
 @Table(name = "service_booking")
 public class ServiceBooking {
 
-    // PENDING (requested) -> CONFIRMED (technician + bay assigned) -> IN_PROGRESS
-    // <-> DELAYED -> COMPLETED -> PAID, or CANCELLED. See ServiceBookingService.
+    // Booking status flow
+    // PENDING -> CONFIRMED -> IN_PROGRESS -> DELAYED -> COMPLETED -> PAID
+    // A booking can also be CANCELLED.
     public static final String PENDING = "PENDING";
     public static final String CONFIRMED = "CONFIRMED";
     public static final String IN_PROGRESS = "IN_PROGRESS";
@@ -23,16 +24,14 @@ public class ServiceBooking {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long bookingID;
 
-    // Optimistic locking: two people acting on the same job at once (e.g. a double
-    // "Complete") can't both succeed and deduct the parts twice.
+    // Optimistic locking
     @Version
     @Column(nullable = false, columnDefinition = "BIGINT NOT NULL DEFAULT 0")
     private long version;
 
     private String customerUsername;
 
-    // Who brought the car in, for walk-in jobs with no web account; the
-    // invoice is made out to this name.
+    // Details for walk-in customers
     private String walkInName;
     private String walkInPhone;
 
@@ -42,13 +41,13 @@ public class ServiceBooking {
     @Column(nullable = false)
     private String servicePackage;
 
-    // Package booked (null for legacy bookings that only stored the name).
+    // Selected service package ID
     private Long packageId;
 
-    // Package price at the time of booking; the default labour charge.
+    // Package price when the booking was made
     private Double quotedPrice;
 
-    // Minutes the job occupies a bay (from the package at booking time).
+    // Time needed for the service
     private Integer durationMinutes;
 
     @Column(nullable = false)
@@ -57,14 +56,14 @@ public class ServiceBooking {
     @Column(nullable = false)
     private String status = PENDING;
 
-    // Legacy numeric id (unused: the old UI always sent 999). Kept for old rows.
+    // Old technician ID kept for existing bookings
     private Long assignedTechnicianID;
-    // Login of the technician assigned to the job.
+    // Assigned technician username
     private String assignedTechnicianUsername;
+    // Assigned service bay
     private String assignedServiceBay;
 
-    // The manager who allocated the technician and bay, and when. A job can only be
-    // started or completed once this is set — the allocation is the manager's decision.
+    // Manager who assigned the technician and bay
     private String assignedBy;
     private LocalDateTime assignedAt;
     private String technicianName;
@@ -89,15 +88,15 @@ public class ServiceBooking {
     private LocalDateTime startedAt;
     private LocalDateTime completedAt;
 
-    // Vehicle released to the customer: only after the bill is fully paid.
+    // Vehicle handover details
     private LocalDateTime handedOverAt;
     private String handedOverBy;
 
-    // --- REAL-WORLD STRICT FINANCIAL LINKAGE ---
+    // Cost details
     private Double totalPartsCost = 0.0;
     private Double laborCharge = 0.0;
 
-    // NEW: Explicit Accounting Columns for Auditing
+    // Invoice amounts
     private Double subTotal = 0.0;
     private Double discountAmount = 0.0;
     private Double taxAmount = 0.0;
@@ -113,16 +112,17 @@ public class ServiceBooking {
         createdAt = LocalDateTime.now();
     }
 
-    // Bay time the job needs; legacy bookings without a duration count as an hour.
+    // Returns the service duration
     public int getEffectiveDurationMinutes() {
         return durationMinutes == null || durationMinutes <= 0 ? 60 : durationMinutes;
     }
 
+    // Returns the expected end time
     public LocalDateTime getScheduledEnd() {
         return preferredDate == null ? null : preferredDate.plusMinutes(getEffectiveDurationMinutes());
     }
 
-    // Still occupying capacity (a bay / technician) in the schedule.
+    // Checks if the booking is still active
     public boolean isActive() {
         return PENDING.equals(status) || CONFIRMED.equals(status) || IN_PROGRESS.equals(status) || DELAYED.equals(status);
     }

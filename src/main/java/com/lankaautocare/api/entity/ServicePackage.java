@@ -5,7 +5,7 @@ import lombok.Data;
 
 import java.time.LocalDateTime;
 
-// A bookable workshop service with its price and how long it occupies a bay.
+// Service package with price and service duration
 @Entity
 @Data
 @Table(name = "service_package")
@@ -21,15 +21,15 @@ public class ServicePackage {
     @Column(length = 500)
     private String description;
 
-    // Base labour/service price quoted to the customer (parts are added at completion).
+    // Service price
     @Column(nullable = false)
     private Double price;
 
-    // Minutes the job occupies a bay; drives slot capacity.
+    // Service duration in minutes
     @Column(nullable = false)
     private Integer durationMinutes;
 
-    // Retired packages stay for history but can't be booked.
+    // Package status
     @Column(nullable = false)
     private boolean active = true;
 
