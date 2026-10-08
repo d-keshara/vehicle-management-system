@@ -52,7 +52,7 @@ public class SparePartController {
     }
 
     // Registering a brand-new part with its first batch of stock records what
-    // that stock cost and raises the supplier invoice for Finance.
+    // that stock cost and raises the supplier invoice for Finance
     @PostMapping("/register-with-invoice")
     @PreAuthorize("hasAnyAuthority(" + MANAGERS + ")")
     public ResponseEntity<?> registerWithInvoice(@RequestBody RegisterWithInvoiceRequest request) {
@@ -73,13 +73,12 @@ public class SparePartController {
         });
     }
 
-    // Details only; stock is changed with /adjust.
+    // Details only stock is changed with adjust
     @PutMapping("/{id}")
     @PreAuthorize("hasAnyAuthority(" + MANAGERS + ")")
     public ResponseEntity<?> updatePart(@PathVariable Long id, @RequestBody SparePart part) {
         return run(() -> sparePartService.updatePart(id, part));
     }
-
     // Physical stock count correction, with a reason.
     @PutMapping("/{id}/adjust")
     @PreAuthorize("hasAnyAuthority(" + MANAGERS + ")")
@@ -103,7 +102,7 @@ public class SparePartController {
         });
     }
 
-    // --- Stock ledger, low stock and reporting ---
+    //  Stock ledger, low stock and reporting
 
     @GetMapping("/{id}/movements")
     @PreAuthorize("hasAnyAuthority(" + READERS + ")")
@@ -123,9 +122,11 @@ public class SparePartController {
         return run(sparePartService::lowStock);
     }
 
+
     @GetMapping("/summary")
     @PreAuthorize("hasAnyAuthority(" + READERS + ")")
     public ResponseEntity<?> summary() {
         return run(sparePartService::summary);
     }
 }
+
