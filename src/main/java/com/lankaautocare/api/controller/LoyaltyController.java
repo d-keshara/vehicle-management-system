@@ -59,8 +59,6 @@ public class LoyaltyController {
         return run(loyaltyService::syncPaidBookings);
     }
 
-    // Programme rules: earn rate and tier thresholds. Readable by any signed-in user
-    // (customers see "1 point per Rs. X" and their next tier), editable by the CRO.
     @GetMapping("/settings")
     public ResponseEntity<?> getSettings() {
         return run(settingsService::get);

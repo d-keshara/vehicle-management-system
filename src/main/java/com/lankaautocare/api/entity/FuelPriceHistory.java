@@ -6,8 +6,7 @@ import lombok.Data;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-// Every change to a tank's pump price. Without this there was no way to
-// answer "what was diesel selling for last Tuesday?" or who changed it.
+
 @Entity
 @Data
 @Table(name = "fuel_price_history")

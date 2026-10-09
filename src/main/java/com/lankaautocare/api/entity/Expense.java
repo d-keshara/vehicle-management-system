@@ -7,10 +7,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
-// A day-to-day running cost paid on the spot (utilities, cleaning, courier,
-// staff tea...). Supplier bills paid later belong in AccountsPayable instead.
-// Expenses are never deleted: a wrong entry is voided with a reason so the
-// books keep a trail.
+
 @Entity
 @Data
 @Table(name = "expense", indexes = @Index(columnList = "expenseDate"))

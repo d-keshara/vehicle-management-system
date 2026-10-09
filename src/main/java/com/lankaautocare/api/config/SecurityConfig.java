@@ -49,10 +49,7 @@ public class SecurityConfig {
                 }))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        // /api/auth/all lists every user account (name, email, role) and is NOT
-                        // meant to be public — it must be declared before the permitAll() wildcard
-                        // below, or that wildcard swallows it and exposes the full user directory
-                        // to anyone, unauthenticated. Same class of bug as the pump-handovers issue.
+
                         .requestMatchers("/api/auth/all").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
                         // Signed-in user's own profile / password, and admin-only account
                         // management — all declared before the public /api/auth/** wildcard.
@@ -86,12 +83,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/payables", "/api/payables/**", "/api/salary", "/api/salary/**").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
 
                         // --- 4. FUEL, TANKS & PUMPS (ENTERPRISE ROSTER & ATTENDANT POS) ---
-                        // Shift handovers are a Finance concern, not a station-floor concern, so they need
-                        // their own, more specific rule declared BEFORE the general /api/pumps/** catch-all
-                        // below. Spring Security's authorizeHttpRequests matches top-to-bottom and stops at
-                        // the first hit — without this, ACCOUNTS_FINANCE_OFFICER gets a 403 at this layer
-                        // before the controller's own @PreAuthorize on /api/pumps/handovers is ever reached.
-                        // Supervisors need the handover list too, to see shifts waiting for a cash count.
+
                         .requestMatchers(HttpMethod.GET, "/api/pumps/handovers").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "FUEL_STATION_SUPERVISOR", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
                         .requestMatchers(HttpMethod.PUT, "/api/pumps/handovers/*/approve", "/api/pumps/handovers/*/reject").hasAnyAuthority("ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN")
                         // The sales ledger, tank levels and dip history are also read by Finance.
@@ -111,9 +103,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/fuel", "/api/fuel/**", "/api/tanks", "/api/tanks/**", "/api/pumps", "/api/pumps/**").hasAnyAuthority("FUEL_STATION_SUPERVISOR", "SUPER_ADMIN")
 
                         // 5. CRM & COMPLAINTS
-                        // Customers may only submit tickets (and only against their own profile —
-                        // enforced in ComplaintController). Reading, assigning, resolving and
-                        // deleting tickets is a staff-only concern.
+
                         .requestMatchers(HttpMethod.POST, "/api/complaints/submit/*").hasAnyAuthority(
                                 "CUSTOMER", "CUSTOMER_RELATIONS_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN",
                                 "ACCOUNTS_FINANCE_OFFICER", "SERVICE_CENTER_MANAGER", "FUEL_STATION_SUPERVISOR")
@@ -161,9 +151,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, "/api/rma/*/receive-replacement").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
 
                         // 9. SUPPLY CHAIN & PROCUREMENT
-                        // FUEL_STATION_SUPERVISOR added: /api/supply/suppliers is a shared
-                        // endpoint — both parts and fuel procurement need the same supplier
-                        // directory, since suppliers aren't scoped to a category yet.
+
                         .requestMatchers(HttpMethod.GET, "/api/supply", "/api/supply/**").hasAnyAuthority("SUPPLIER", "INVENTORY_MANAGER", "ACCOUNTS_FINANCE_OFFICER", "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER")
                         .requestMatchers(HttpMethod.POST, "/api/supply/order").hasAnyAuthority("INVENTORY_MANAGER", "SUPER_ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/supply/*/dispatch").hasAnyAuthority("SUPPLIER", "SUPER_ADMIN")

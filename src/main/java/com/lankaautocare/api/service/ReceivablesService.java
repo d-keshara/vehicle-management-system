@@ -20,9 +20,6 @@ import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 
-// Accounts receivable (proposal Function 5): unpaid customer invoices by age,
-// and repayment plans for customers paying a bill in instalments. Payments
-// themselves are still recorded through InvoiceService.
 @Service
 public class ReceivablesService {
 

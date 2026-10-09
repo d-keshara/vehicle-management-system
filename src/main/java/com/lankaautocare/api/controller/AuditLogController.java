@@ -27,9 +27,6 @@ public class AuditLogController {
         return ResponseEntity.ok(auditLogRepository.findAllByOrderByTimestampDesc());
     }
 
-    // Destroying audit history is the most sensitive action in the system, so it is
-    // limited to the two admin roles. The old check only looked for a "Bearer" header,
-    // which let any signed-in user (even a customer) wipe the log.
     @DeleteMapping("/purge")
     @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'SYSTEM_ADMIN')")
     public ResponseEntity<?> purgeLogs(@RequestParam int days) {

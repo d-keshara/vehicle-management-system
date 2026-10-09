@@ -21,8 +21,6 @@ public class PricingRuleController {
     @Autowired
     private AuditLogService auditLogService;
 
-    // Active discounts are added together on every job and POS bill; at 100% or more a
-    // bill would be free or negative.
     private static final double MAX_TOTAL_DISCOUNT = 100;
 
     @GetMapping

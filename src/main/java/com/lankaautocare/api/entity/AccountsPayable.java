@@ -18,10 +18,6 @@ public class AccountsPayable {
     @Column(nullable = false)
     private String supplierName;
 
-    // The supplier company (Supplier.id). supplierName is kept as the
-    // display label / historical snapshot; ownership and financial
-    // reporting use this id. Null only for rows not yet backfilled
-    // (see SupplierBackfill) or bills from non-registered payees.
     @Column(nullable = true)
     private Long supplierId;
 
@@ -44,7 +40,6 @@ public class AccountsPayable {
     @CollectionTable(name = "accounts_payable_history", joinColumns = @JoinColumn(name = "invoice_id"))
     private List<PaymentRecord> paymentHistory = new ArrayList<>();
 
-    // This intercepts the save/update process to automatically do the math and set the status
     @PrePersist
     @PreUpdate
     protected void calculateStatus() {

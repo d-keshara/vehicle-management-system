@@ -13,10 +13,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-// A model running on this machine through Ollama (https://ollama.com): free, and
-// customer data never leaves the laptop. Tuned to stay light on a 4 GB laptop GPU —
-// small context window, capped reply length, and the model is unloaded after a few
-// idle minutes (keep-alive) so its memory goes back to the rest of the system.
 @Component
 public class OllamaProvider implements AiProvider {
 

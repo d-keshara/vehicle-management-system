@@ -21,9 +21,6 @@ public interface SupplyRequestRepository extends JpaRepository<SupplyRequest, Lo
     // Open purchase orders (placed or on the way) — counted as "on order" for low-stock suggestions.
     List<SupplyRequest> findByStatusIn(List<String> statuses);
 
-    // Row lock for state changes (dispatch / receive / settle): a double click or a
-    // second tab waits for the first to finish and then sees the new status, instead
-    // of both adding the stock (and the bill) again.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM SupplyRequest r WHERE r.id = :id")
     java.util.Optional<SupplyRequest> findByIdForUpdate(@Param("id") Long id);

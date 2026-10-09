@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
 
-// CORS is handled globally by SecurityConfig's CorsConfigurationSource.
+
 @RestController
 @RequestMapping("/api/fuel")
 public class FuelSaleController {
@@ -19,9 +19,7 @@ public class FuelSaleController {
     @Autowired
     private FuelSaleService fuelSaleService;
 
-    // Only these fields are accepted from the client. Binding the
-    // FuelSale entity directly let a caller send an existing saleId and
-    // overwrite that record, or set its own attendant/total.
+
     public record SellRequest(String fuelType, Integer pumpNumber, Double litersPumped, String paymentMethod, String vehicleRegNo, String fuelPassCode,
                               Boolean nationalConfirmed, String nationalReference) {}
     public record VoidRequest(String reason) {}

@@ -18,9 +18,6 @@ public interface RmaRequestRepository extends JpaRepository<RmaRequest, Long> {
 
     List<RmaRequest> findByFinancialStatus(String financialStatus);
 
-    // Row lock for state changes (dispatch / receive / settle): a double click or a
-    // second tab waits for the first to finish and then sees the new status, instead
-    // of both adding the stock (and the bill) again.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM RmaRequest r WHERE r.id = :id")
     java.util.Optional<RmaRequest> findByIdForUpdate(@Param("id") Long id);

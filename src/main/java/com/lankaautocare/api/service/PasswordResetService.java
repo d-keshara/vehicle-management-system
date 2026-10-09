@@ -20,22 +20,6 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
-// "Forgot password" with a 6-digit code sent by email.
-//
-// Why a code rather than only a link: a link must open a page on a server
-// the user can reach, so while the app runs on localhost a link clicked on
-// another device leads nowhere. A code is typed into the reset page on
-// whatever machine is running the app, so it works before hosting. Once
-// autocare.frontend-url is a real (non-localhost) address, the email also
-// carries a one-click link that fills the code in.
-//
-// Protections:
-//  - the code is stored only as a BCrypt hash, expires after 10 minutes
-//    and is invalidated after 5 wrong attempts (1-in-200,000 chance of a
-//    lucky guess per code);
-//  - one code per account per minute, and requests are rate-limited per
-//    client IP in the controller;
-//  - requesting a new code cancels the old one; a completed reset cancels all.
 @Service
 public class PasswordResetService {
 

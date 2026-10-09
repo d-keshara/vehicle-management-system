@@ -2,9 +2,7 @@ package com.lankaautocare.api.util;
 
 import org.springframework.web.util.HtmlUtils;
 
-// Account emails: a branded HTML version plus a plain-text alternative for
-// mail clients that don't render HTML. Every value that comes from user
-// input is HTML-escaped before it goes into the markup.
+
 public final class EmailTemplates {
 
     public record Email(String subject, String html, String text) {}
@@ -13,9 +11,8 @@ public final class EmailTemplates {
 
     private EmailTemplates() {}
 
-    // --- Supplier portal: login details ------------------------------------
-    // loginUrl is null while the app isn't hosted at a public address; the
-    // email then refers to the portal without a link that would lead nowhere.
+    // Supplier portal: login details
+
     public static Email supplierLogin(String fullName, String companyName, String supplierCode, String username,
                                       String temporaryPassword, String loginUrl, boolean isReset) {
         String subject = isReset
@@ -59,7 +56,7 @@ public final class EmailTemplates {
         return new Email(subject, wrap(subject, body), text);
     }
 
-    // --- Forgot password: 6-digit code (+ one-click link once hosted) --------
+    //  Forgot password: 6-digit code (+ one-click link once hosted)
     public static Email passwordResetCode(String fullName, String username, String code, int minutesValid, String link) {
         String subject = code + " is your " + BRAND + " password reset code";
         String body = p("Dear " + esc(fullName) + ",")
@@ -83,7 +80,7 @@ public final class EmailTemplates {
         return new Email(subject, wrap(subject, body), text);
     }
 
-    // --- Security notice after a password change ---------------------------
+    //  Security notice after a password change
     public static Email passwordChanged(String fullName, String forgotUrl) {
         String subject = "Your " + BRAND + " password was changed";
         String body = p("Dear " + esc(fullName) + ",")
@@ -100,7 +97,7 @@ public final class EmailTemplates {
         return new Email(subject, wrap(subject, body), text);
     }
 
-    // --- CRM: support ticket status update to the customer --------------------
+    // CRM: support ticket status update to the customer
     // headline/message are fixed wording from the caller; note is staff input.
     public static Email ticketUpdate(String customerName, String ticketRef, String headline, String message,
                                      String status, String department, String note) {
@@ -127,7 +124,7 @@ public final class EmailTemplates {
         return new Email(subject, wrap(subject, body), text);
     }
 
-    // --- Workshop: booking / job progress update to the customer ---------------
+    // Workshop: booking / job progress update to the customer
     // headline/message are fixed wording from the caller; note is staff input.
     public static Email bookingUpdate(String customerName, String jobRef, String headline, String message,
                                       String[][] details, String note) {
@@ -149,7 +146,7 @@ public final class EmailTemplates {
         return new Email(subject, wrap(subject, body), text.toString());
     }
 
-    // --- CRM: SLA breach alert to the Customer Relations desk -------------------
+    // CRM: SLA breach alert to the Customer Relations desk
     public static Email ticketEscalated(String ticketRef, String customerName, String category, String priority,
                                         int level, String assignedTo, String reportedAt, String description) {
         String subject = "Escalation L" + level + ": " + ticketRef + " is past its " + priority + " SLA";
@@ -176,8 +173,8 @@ public final class EmailTemplates {
         return new Email(subject, wrap(subject, body), text);
     }
 
-    // --- building blocks ----------------------------------------------------
-    // --- Any plain-text message in the branded layout --------------------------
+    //  building blocks
+    // Any plain-text message in the branded layout
     // Used for the simpler notices (receipt and payslip covers, leave decisions,
     // low-stock alerts). The text is escaped; blank lines start a new paragraph.
     public static String plainAsHtml(String subject, String text) {

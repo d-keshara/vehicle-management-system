@@ -17,10 +17,7 @@ import java.util.Optional;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
-// The one door every AI feature goes through. It picks the provider named in
-// autocare.ai.provider and never lets AI trouble reach the user: when AI is switched
-// off, the model isn't running, the queue is full or the call fails, the answer is
-// simply empty and the feature carries on without it, as the system works today.
+
 @Service
 public class AiService {
 

@@ -8,10 +8,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
-// Accounts receivable: an agreed instalment schedule for a customer invoice
-// that isn't being paid in one go. Only the terms are stored — which
-// instalments are paid is worked out from the invoice's payments, so the
-// schedule can never drift from the money actually received.
 @Entity
 @Data
 @Table(name = "repayment_plan")

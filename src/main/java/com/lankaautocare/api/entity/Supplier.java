@@ -8,13 +8,6 @@ import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.Set;
 
-// Vendor master record: the supplier COMPANY. Portal logins (UserAccount
-// with role SUPPLIER) belong to a supplier via UserAccount.supplierId, the
-// same way ERP systems separate the business partner from its users.
-//
-// "What a supplier sells" is its categories, not its role: one SUPPLIER role
-// grants portal access, and categories decide which procurement flows
-// (fuel / spare parts) it can be ordered from and which portal pages it sees.
 @Entity
 @Data
 @Table(name = "supplier")

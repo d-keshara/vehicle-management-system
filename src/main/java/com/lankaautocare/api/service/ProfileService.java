@@ -15,9 +15,6 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.*;
 
-// A user's profile page in one read: who they are and how to reach them, plus
-// what matters for their role — a customer's vehicles, spending and payment
-// history; a staff member's shifts, pay and jobs; a supplier's company.
 @Service
 public class ProfileService {
 
@@ -96,7 +93,7 @@ public class ProfileService {
         return view(username);
     }
 
-    // --- sections ---------------------------------------------------------------------
+    //  sections
 
     private Map<String, Object> accountView(UserAccount a) {
         Map<String, Object> m = new LinkedHashMap<>();

@@ -51,7 +51,7 @@ public class FinanceControlController {
         return value == null || value.isBlank() ? fallback : LocalDate.parse(value);
     }
 
-    // --- Expenses ---
+    //  Expenses
 
     // Defaults to the current month.
     @GetMapping("/expenses")
@@ -72,7 +72,7 @@ public class FinanceControlController {
         return run(() -> expenseService.voidExpense(id, body.get("reason")));
     }
 
-    // --- Available funds (opening balance + money in − money out) ---
+    // Available funds (opening balance + money in − money out)
 
     @GetMapping("/finance/funds")
     @PreAuthorize("hasAnyAuthority(" + READERS + ")")
@@ -86,7 +86,7 @@ public class FinanceControlController {
         return run(() -> fundsService.setOpening(request));
     }
 
-    // --- Day-close reconciliation ---
+    // Day-close reconciliation
 
     @GetMapping("/finance/reconciliation")
     @PreAuthorize("hasAnyAuthority(" + READERS + ")")
@@ -100,7 +100,7 @@ public class FinanceControlController {
         return run(() -> financeControlService.closeDay(request));
     }
 
-    // --- Exportable reports (PDF / Excel) ---
+    //  Exportable reports (PDF / Excel)
 
     @GetMapping("/finance/reports")
     @PreAuthorize("hasAnyAuthority(" + READERS + ")")
@@ -128,7 +128,7 @@ public class FinanceControlController {
         }
     }
 
-    // --- Risk & fraud alerts ---
+    //  Risk & fraud alerts
 
     @GetMapping("/finance/alerts")
     @PreAuthorize("hasAnyAuthority(" + READERS + ")")

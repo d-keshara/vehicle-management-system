@@ -34,7 +34,7 @@ public class CustomerProfile {
     @Column(nullable = true, unique = true)
     private String username;
 
-    // --- Loyalty / membership (nullable so existing rows migrate cleanly) ---
+    // Loyalty / membership (nullable so existing rows migrate cleanly) ---
     @Column(nullable = true)
     private Integer loyaltyPoints;
 
@@ -56,8 +56,6 @@ public class CustomerProfile {
         return lifetimePoints == null ? 0 : lifetimePoints;
     }
 
-    // Tier by lifetime points (never reduced by redemptions), using the thresholds
-    // the CRO has configured — see MembershipTiers / LoyaltySettingsService.
     public String getMembershipTier() {
         return MembershipTiers.tierFor(getLifetimePoints());
     }

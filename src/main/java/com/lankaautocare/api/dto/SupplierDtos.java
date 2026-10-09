@@ -12,37 +12,30 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 
-// Request/response shapes for the supplier module.
+
 public final class SupplierDtos {
 
     private SupplierDtos() {}
 
-    // Supplier profile — created/edited by the operational manager of the
-    // category (fuel supervisor / inventory manager) or an admin.
     public record SupplierRequest(String companyName, Set<String> categories, String contactPerson, String phone,
                                   String email, String address, String taxId, String notes) {}
 
-    // Where and when the supplier is paid — Finance only.
     public record PaymentDetailsRequest(String bankName, String bankAccountNumber, Integer paymentTermsDays) {}
 
     public record StatusRequest(String status, String reason) {}
 
-    // What ordering screens need to pick a supplier.
     public record SupplierOption(Long id, String supplierCode, String companyName, Set<String> categories) {
         public static SupplierOption of(Supplier s) {
             return new SupplierOption(s.getId(), s.getSupplierCode(), s.getCompanyName(), s.getCategories());
         }
     }
 
-    // The supplier list for staff. No bank account number (only whether
-    // one is on file); the flags tell the UI what this user may do.
     public record SupplierDirectoryEntry(Long id, String supplierCode, String companyName, Set<String> categories,
                                          String status, String contactPerson, String phone, String email,
                                          String address, String taxId, String notes, Integer paymentTermsDays,
                                          boolean bankDetailsOnFile, long activeLogins, LocalDateTime createdAt,
                                          String createdBy, boolean canManage, boolean canChangeStatus) {}
 
-    // What a supplier's own portal login sees about its company.
     public record SupplierPortalView(Long id, String supplierCode, String companyName, Set<String> categories,
                                      String status, Integer paymentTermsDays, String contactPerson, String phone,
                                      String email, String taxId) {
@@ -52,8 +45,6 @@ public final class SupplierDtos {
         }
     }
 
-    // One supplier's position, computed from the payables ledger (the single
-    // source of truth for what is owed) plus open orders and refund credits.
     public record SupplierFinancials(
             Long supplierId, String supplierCode, String companyName, Set<String> categories, String status,
             Integer paymentTermsDays,
@@ -84,7 +75,7 @@ public final class SupplierDtos {
                                     List<FuelDelivery> fuelOrders, List<SupplyRequest> partOrders,
                                     List<RmaRequest> returns) {}
 
-    // --- Supplier portal logins ---
+    // Supplier portal logins
 
     public record CreateLoginRequest(String fullName, String username, String email) {}
 
@@ -100,7 +91,6 @@ public final class SupplierDtos {
         }
     }
 
-    // Returned once, right after a login is created or its password reset.
-    // The temporary password is never stored in plain text or logged.
+
     public record LoginCredentials(LoginView login, String temporaryPassword, boolean emailSent, String loginUrl) {}
 }

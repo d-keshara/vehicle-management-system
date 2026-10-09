@@ -15,8 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Supplier;
 
-// Fuel rewards cards (QR): scanned at the pump by attendants to earn loyalty points,
-// issued and suspended by the fuel supervisor, and held by customers for their own vehicle.
+
 @RestController
 @RequestMapping("/api/fuel-pass")
 public class FuelPassController {

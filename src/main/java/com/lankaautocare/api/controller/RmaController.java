@@ -49,8 +49,7 @@ public class RmaController {
     @GetMapping
     @PreAuthorize("hasAnyAuthority('SUPPLIER', 'INVENTORY_MANAGER', 'ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN', 'SYSTEM_ADMIN', 'EXECUTIVE_OWNER')")
     public ResponseEntity<?> getAllRmas() {
-        // Suppliers only ever receive their own company's returns. This used
-        // to send every supplier's returns to the browser and hide the rest there.
+
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (SupplierService.isSupplier(auth)) {
             try {
@@ -76,8 +75,6 @@ public class RmaController {
 
         Supplier supplier;
         try {
-            // Returns go back to a parts supplier; a suspended supplier still
-            // owes us for faulty goods, so only the category is checked.
             supplier = supplierService.require(request.supplierId());
             if (!supplier.supplies(Supplier.SPARE_PARTS))
                 return ResponseEntity.badRequest().body(supplier.getCompanyName() + " isn't a spare-parts supplier.");
@@ -152,7 +149,7 @@ public class RmaController {
             rma.setStatus("REPLACEMENT_RECEIVED");
             rmaRepository.save(rma);
 
-            // Inject the brand new replacement stock back into the catalog (recorded against the RMA).
+            // Inject the brandnew replacement stock back into the catalog (recorded against the RMA).
             sparePartService.receiveReplacement(rma.getPartCode(), rma.getQuantity(), String.format("RMA-%04d", rma.getId()));
 
             return ResponseEntity.ok("Replacement received and stock injected successfully.");

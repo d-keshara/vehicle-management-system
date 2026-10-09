@@ -31,7 +31,7 @@ public class AuditLogService {
         auditLogRepository.save(log);
     }
 
-    // --- ENTERPRISE AUTO-CLEANUP JOB ---
+    // ENTERPRISE AUTO-CLEANUP JOB
 
     // Runs automatically at 12:00 AM every day
     @Scheduled(cron = "0 0 0 * * ?")
@@ -47,7 +47,7 @@ public class AuditLogService {
 
         System.out.println("Audit Log Cleanup Executed at: " + LocalDateTime.now());
     }
-    // --- MANUAL EMERGENCY PURGE ---
+    // MANUAL EMERGENCY PURGE
     public void manualPurgeOldLogs(int daysToKeep) {
         LocalDateTime cutoff = LocalDateTime.now().minusDays(daysToKeep);
 

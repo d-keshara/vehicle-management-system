@@ -13,9 +13,6 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.function.Supplier;
 
-// Stock only changes through SparePartService (jobs, POS, purchase orders, RMA,
-// or an explicit adjustment with a reason) — the old raw PUT /{id}/deduct that
-// bypassed all of that has been removed.
 @RestController
 @RequestMapping("/api/parts")
 public class SparePartController {
@@ -51,8 +48,6 @@ public class SparePartController {
         return run(() -> sparePartService.addPart(part));
     }
 
-    // Registering a brand-new part with its first batch of stock records what
-    // that stock cost and raises the supplier invoice for Finance
     @PostMapping("/register-with-invoice")
     @PreAuthorize("hasAnyAuthority(" + MANAGERS + ")")
     public ResponseEntity<?> registerWithInvoice(@RequestBody RegisterWithInvoiceRequest request) {

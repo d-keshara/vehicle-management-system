@@ -22,9 +22,6 @@ import java.util.*;
 
 import static com.lankaautocare.api.util.PdfTheme.*;
 
-// Exportable finance reports (proposal Function 5: "export custom PDF/Excel
-// reports"). Each report is built once as plain rows, then rendered either as
-// a themed PDF or as an Excel workbook, so both always show the same figures.
 @Service
 public class ReportService {
 
@@ -87,14 +84,7 @@ public class ReportService {
         return report;
     }
 
-    // --- The reports ----------------------------------------------------------------
 
-    // Every money movement in a period, itemised. Shared by the Financial Summary
-    // and the dashboard's available-funds figure so the two can never disagree.
-    //   serviceCenter / retailPos : customer payments split by what the bill was for
-    //   legacyPos  : counter sales made before POS sales got receipts (30 Sep 2026),
-    //                which have no payment record of their own
-    //   supplierRefunds : RMA refunds Finance has settled
     public record MoneyFlow(Map<String, BigDecimal> paymentsByMethod, BigDecimal serviceCenter, BigDecimal retailPos,
                             BigDecimal legacyPos, BigDecimal fuelSales, BigDecimal supplierRefunds,
                             Map<String, BigDecimal> expensesByCategory, BigDecimal supplierPayments, BigDecimal payroll) {

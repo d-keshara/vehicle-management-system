@@ -1,11 +1,5 @@
 package com.lankaautocare.api.service.quota;
 
-// One way of checking a vehicle's fuel quota before a pump sale. The sale itself
-// (pump, tank, price, receipt) doesn't know or care which provider answered — so a
-// different quota authority can be added without touching the sale flow.
-//
-// The station keeps no quota of its own: the government's National Fuel Pass is
-// the only one, and our rewards QR card only earns loyalty points.
 public interface FuelQuotaProvider {
 
     String NATIONAL_FUEL_PASS = "NATIONAL_FUEL_PASS";

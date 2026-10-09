@@ -23,10 +23,6 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
-// Owns the whole pump-shift lifecycle: open (assign) -> close (count cash +
-// read meter) -> Finance review. Kept in one place so the supervisor's manual
-// close and the scheduler's auto-close can never drift apart in how they
-// compute expected cash.
 @Service
 public class PumpShiftService {
 
@@ -76,9 +72,8 @@ public class PumpShiftService {
         return shiftHandoverRepository.findAll();
     }
 
-    // ------------------------------------------------------------------
     // OPEN A SHIFT
-    // ------------------------------------------------------------------
+
     @Transactional
     public PumpAssignment assignPump(Integer pumpNumber, String attendantUsername, Double openingMeterReading) {
         if (pumpNumber == null || pumpNumber < 1 || pumpNumber > pumpCount)
@@ -142,9 +137,9 @@ public class PumpShiftService {
         return saved;
     }
 
-    // ------------------------------------------------------------------
+
     // CLOSE A SHIFT (supervisor, with physical cash count + meter)
-    // ------------------------------------------------------------------
+
     @Transactional
     public ShiftHandover closeShift(Integer pumpNumber, Double declaredCash, Double closingMeterReading) {
         if (declaredCash == null || declaredCash < 0)
@@ -175,11 +170,6 @@ public class PumpShiftService {
         return handover;
     }
 
-    // ------------------------------------------------------------------
-    // AUTO-CLOSE (scheduler) — frees the pump but does NOT invent a cash
-    // count. The handover waits in NEEDS_COUNT until a supervisor enters
-    // the real cash and meter figures.
-    // ------------------------------------------------------------------
     @Transactional
     public void autoCloseOverdueShifts(int maxShiftHours) {
         LocalDateTime cutoff = LocalDateTime.now().minusHours(maxShiftHours);
@@ -211,9 +201,6 @@ public class PumpShiftService {
         }
     }
 
-    // ------------------------------------------------------------------
-    // ENTER / RE-ENTER A COUNT (auto-closed or Finance-rejected handovers)
-    // ------------------------------------------------------------------
     @Transactional
     public ShiftHandover submitCount(Long handoverId, Double declaredCash, Double closingMeterReading) {
         if (declaredCash == null || declaredCash < 0)
@@ -257,9 +244,6 @@ public class PumpShiftService {
         return handover;
     }
 
-    // ------------------------------------------------------------------
-    // FINANCE REVIEW
-    // ------------------------------------------------------------------
     @Transactional
     public ShiftHandover approveHandover(Long id, String note) {
         ShiftHandover handover = requirePendingAudit(id);
@@ -280,9 +264,6 @@ public class PumpShiftService {
         return review(requirePendingAudit(id), REJECTED, note, "HANDOVER_REJECTED");
     }
 
-    // ------------------------------------------------------------------
-    // helpers
-    // ------------------------------------------------------------------
     private ShiftHandover requirePendingAudit(Long id) {
         ShiftHandover handover = shiftHandoverRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Handover report not found."));

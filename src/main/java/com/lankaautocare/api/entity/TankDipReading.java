@@ -5,11 +5,6 @@ import lombok.Data;
 
 import java.time.LocalDateTime;
 
-// One physical dip (or ATG gauge) reading of a tank, compared against the
-// system's "book" stock at that moment. This is the core wet-stock control
-// check: book stock only knows what was rung up and received; the dip shows
-// what is really in the ground. A persistent gap means leaks, theft,
-// unrecorded sales or bad delivery measurements.
 @Entity
 @Data
 @Table(name = "tank_dip_reading")

@@ -1,0 +1,6 @@
+# Files Docker should not copy into the build (faster build, no secrets)
+target/
+.idea/
+.git/
+autocare-api/
+src/main/resources/application-secrets.properties

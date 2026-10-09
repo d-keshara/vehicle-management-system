@@ -15,8 +15,7 @@ import java.time.LocalDateTime;
 })
 public class StaffShift {
 
-    // SCHEDULED -> CONFIRMED (acknowledged) -> CHECKED_IN -> COMPLETED,
-    // or ABSENT (no-show) / CANCELLED (e.g. approved leave).
+
     public static final String SCHEDULED = "SCHEDULED";
     public static final String CONFIRMED = "CONFIRMED";
     public static final String CHECKED_IN = "CHECKED_IN";
@@ -76,6 +75,11 @@ public class StaffShift {
     @Column(nullable = true)
     private String createdBy;
 
+    // When this person was put on this shift. A shift added after its block has
+    // started (someone called in to cover) counts lateness and no-shows from here.
+    @Column(nullable = true)
+    private LocalDateTime rosteredAt;
+
     // Null (rather than an exception) for a legacy row with an unknown block, so
     // one bad record can't break serialising the whole roster.
     @com.fasterxml.jackson.annotation.JsonIgnore
@@ -90,6 +94,13 @@ public class StaffShift {
     public LocalDateTime getScheduledStart() {
         ShiftBlock block = getBlock();
         return block == null || shiftDate == null ? null : block.startOn(shiftDate);
+    }
+
+    // The time the person was actually expected: the block start, or the moment
+    // they were rostered if that was later.
+    public LocalDateTime getExpectedStart() {
+        LocalDateTime start = getScheduledStart();
+        return start != null && rosteredAt != null && rosteredAt.isAfter(start) ? rosteredAt : start;
     }
 
     public LocalDateTime getScheduledEnd() {

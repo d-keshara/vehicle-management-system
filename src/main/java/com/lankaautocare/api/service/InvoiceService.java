@@ -22,13 +22,6 @@ import java.time.YearMonth;
 import java.util.*;
 import java.util.stream.Collectors;
 
-// Billing & receipts (proposal Function 5 "Process Billing"): an invoice for each
-// completed job and POS sale, payments by cash / card / bank transfer / online
-// (simulated gateway) / loyalty points, receipt numbers, PDF receipts by email.
-//
-// Deliberately doesn't depend on ServiceBookingService (which creates invoices
-// on job completion) — it settles the booking through the repository instead,
-// so the two services don't form a dependency cycle.
 @Service
 public class InvoiceService {
 
@@ -56,7 +49,7 @@ public class InvoiceService {
     // What a customer is about to pay online: the money to charge and the points to spend.
     public record Checkout(CustomerInvoice invoice, BigDecimal charge, int points) {}
 
-    // --- Creating invoices -------------------------------------------------------------
+    //  Creating invoices
 
     // A completed workshop job gets one invoice (idempotent).
     @Transactional
@@ -126,7 +119,7 @@ public class InvoiceService {
         return out;
     }
 
-    // --- Walk-in customer details ------------------------------------------------------------
+    // Walk-in customer details
 
     public record CustomerDetails(String name, String phone) {}
 
@@ -163,7 +156,7 @@ public class InvoiceService {
         return saved;
     }
 
-    // --- Taking payments -----------------------------------------------------------------
+    // Taking payments
 
     // Cashier / finance: cash, card or bank transfer, optionally with loyalty points first.
     @Transactional
@@ -195,10 +188,6 @@ public class InvoiceService {
         return out;
     }
 
-    // Online payment, step 1: check what the signed-in customer wants to pay before
-    // a gateway session is opened. amount is the money to charge after points
-    // (null = whatever is left of the balance); less than the full balance is
-    // accepted only on a repayment plan.
     public Checkout prepareOnlineCheckout(Long invoiceId, Double amount, Integer pointsToRedeem) {
         CustomerInvoice inv = openInvoice(invoiceId);
         if (!auth().getName().equals(inv.getCustomerUsername())) throw forbidden("This isn't your bill.");
@@ -223,9 +212,6 @@ public class InvoiceService {
         return new Checkout(inv, charge, points);
     }
 
-    // Online payment, step 2: the gateway approved the charge (result is null when
-    // points alone cover the bill). Only the method, provider, masked account and
-    // gateway reference are kept — never a card number, CVC or OTP.
     @Transactional
     public InvoicePayment recordGatewayPayment(Long invoiceId, BigDecimal charge, int points, SimulatedGateway.Result result) {
         Authentication auth = auth();
@@ -262,7 +248,7 @@ public class InvoiceService {
         return invoiceRepository.findById(invoiceId).map(CustomerInvoice::getDescription).orElse("");
     }
 
-    // --- Reading -----------------------------------------------------------------------------
+    //  Reading
 
     public List<CustomerInvoice> outstanding() {
         requireRole(VIEWERS, "You can't view billing.");
@@ -336,9 +322,6 @@ public class InvoiceService {
         }
         if (created > 0) System.out.println("Billing backfill: issued invoices for " + created + " completed jobs awaiting payment.");
 
-        // Repair: the first backfill billed older jobs from netTotal only, which they
-        // never had, so they were issued at Rs. 0 and closed as paid with no payment.
-        // Re-issue those for the amount on the job card and put them back to unpaid.
         int reopened = 0;
         for (CustomerInvoice inv : invoiceRepository.findAll()) {
             if (!CustomerInvoice.SERVICE_JOB.equals(inv.getSourceType()) || inv.getTotalAmount().signum() != 0) continue;
@@ -385,7 +368,7 @@ public class InvoiceService {
         }
     }
 
-    // --- helpers -------------------------------------------------------------------------------
+    // helpers
 
     private InvoicePayment addStaffPayment(CustomerInvoice inv, String method, BigDecimal amount, Double tendered, String reference) {
         if (amount.compareTo(inv.getBalanceDue()) > 0) {

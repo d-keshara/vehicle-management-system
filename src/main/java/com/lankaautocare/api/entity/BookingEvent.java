@@ -6,7 +6,7 @@ import lombok.Data;
 
 import java.time.LocalDateTime;
 
-// One step in a booking's progress timeline (shown to staff and the customer).
+
 @Entity
 @Data
 @Table(name = "booking_event")

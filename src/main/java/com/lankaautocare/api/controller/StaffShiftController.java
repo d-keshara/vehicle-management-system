@@ -15,20 +15,15 @@ import java.time.YearMonth;
 import java.util.Map;
 import java.util.function.Supplier;
 
-// Staff Shift & Resource Allocation. Which roles each manager may schedule, and
-// that staff only touch their own shifts/leave, is enforced in RosterService.
 @RestController
 @RequestMapping("/api/roster")
 public class StaffShiftController {
 
-    // Every rostered role (plus admins/owner who oversee the roster).
     private static final String STAFF = "'SUPER_ADMIN', 'SYSTEM_ADMIN', 'EXECUTIVE_OWNER', 'SERVICE_CENTER_MANAGER', "
             + "'TECHNICIAN', 'FUEL_ATTENDANT', 'FUEL_STATION_SUPERVISOR', 'ACCOUNTS_FINANCE_OFFICER', "
             + "'INVENTORY_MANAGER', 'CUSTOMER_RELATIONS_OFFICER'";
-    // Can create/change shifts: the system admin for everyone, the service center
-    // manager for technicians, the fuel supervisor for fuel attendants.
+
     private static final String MANAGERS = "'SUPER_ADMIN', 'SYSTEM_ADMIN', 'SERVICE_CENTER_MANAGER', 'FUEL_STATION_SUPERVISOR'";
-    // Can read the roster: managers (their scope), finance for payroll, the owner.
     private static final String READERS = MANAGERS + ", 'ACCOUNTS_FINANCE_OFFICER', 'EXECUTIVE_OWNER'";
 
     @Autowired

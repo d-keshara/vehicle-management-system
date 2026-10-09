@@ -8,16 +8,11 @@ import java.util.Deque;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-// Simple in-memory sliding-window limiter (per key, e.g. "forgot:<ip>").
-// Good enough for a single server; a multi-server deployment would move this
-// to a shared store such as Redis.
 @Component
 public class RequestRateLimiter {
 
     private final Map<String, Deque<Instant>> hits = new ConcurrentHashMap<>();
 
-    // Records a hit and returns true if the key is still within `max` hits
-    // over the last `windowSeconds`.
     public boolean allow(String key, int max, long windowSeconds) {
         Instant now = Instant.now();
         Instant cutoff = now.minusSeconds(windowSeconds);

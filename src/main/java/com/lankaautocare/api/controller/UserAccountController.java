@@ -54,12 +54,7 @@ public class UserAccountController {
     public record ForgotPasswordRequest(String identifier) {}
     public record ResetPasswordRequest(String identifier, String code, String newPassword) {}
 
-    // --- FORGOT PASSWORD (public) ---
-
-    // Tells the user plainly whether an account was found. That does reveal
-    // which usernames/emails exist ("account enumeration"), so it's paired
-    // with limits: 10 look-ups per IP per 15 minutes, one code per account
-    // per minute, and only a partly hidden email address in the reply.
+    // FORGOT PASSWORD
     @PostMapping("/forgot-password")
     public ResponseEntity<?> forgotPassword(@RequestBody ForgotPasswordRequest request, HttpServletRequest http) {
         if (request.identifier() == null || request.identifier().isBlank())
@@ -96,7 +91,7 @@ public class UserAccountController {
         }
     }
 
-    // --- PUBLIC AUTHENTICATION ENDPOINTS ---
+    // PUBLIC AUTHENTICATION ENDPOINTS
 
     @PostMapping("/login")
     public ResponseEntity<?> authenticateUser(@RequestBody LoginRequest loginRequest, HttpServletRequest http) {
@@ -162,11 +157,6 @@ public class UserAccountController {
         if (problem != null) return ResponseEntity.badRequest().body(problem);
 
         try {
-            // This endpoint is public (permitAll), so nothing privileged may
-            // come from the request body: it used to save whatever role was
-            // sent, letting anyone self-register as SUPER_ADMIN. Public
-            // sign-up is always a CUSTOMER; staff roles are granted afterwards
-            // through PUT /{id}/role by an admin. Same for the supplier link.
             userAccount.setId(null);
             userAccount.setRole("CUSTOMER");
             userAccount.setSupplierId(null);
@@ -186,7 +176,7 @@ public class UserAccountController {
         }
     }
 
-    // --- SIGNED-IN USER (any role) ---
+    // SIGNED-IN USER
 
     @GetMapping("/me")
     public ResponseEntity<?> me() {
@@ -196,8 +186,6 @@ public class UserAccountController {
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.UNAUTHORIZED).build());
     }
 
-    // Every user can change their own password; required after a temporary
-    // password was issued (new supplier login or a reset).
     @PostMapping("/change-password")
     public ResponseEntity<?> changePassword(@RequestBody ChangePasswordRequest request) {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -222,15 +210,13 @@ public class UserAccountController {
         return ResponseEntity.ok("Password changed.");
     }
 
-    // --- SECURE MANAGEMENT ENDPOINTS ---
+    // SECURE MANAGEMENT ENDPOINTS
 
     @GetMapping("/all")
     public ResponseEntity<List<UserAccount>> getAllUsers() {
         return ResponseEntity.ok(userAccountService.getAllUsers());
     }
 
-    // Deactivate / reactivate an account (admins). Blocks login and any token
-    // the user already holds.
     @PutMapping("/{id}/active")
     @PreAuthorize("hasAnyAuthority('SUPER_ADMIN', 'SYSTEM_ADMIN')")
     public ResponseEntity<?> setActive(@PathVariable Long id, @RequestParam boolean active) {
@@ -264,7 +250,6 @@ public class UserAccountController {
 
             UserAccount updatedUser = userAccountService.promoteOrDemoteUser(id, role, requesterUsername);
 
-            // NEW: Logs the extracted username instead of the ID
             auditLogService.logAction("ROLE_MODIFIED", "Changed role of user: " + updatedUser.getUsername() + " to " + role + ". Authorized by: " + requesterUsername);
 
             return ResponseEntity.ok(updatedUser);
@@ -292,13 +277,11 @@ public class UserAccountController {
             String token = tokenHeader.substring(7);
             String requesterUsername = jwtUtil.extractUsername(token);
 
-            // NEW: Fetch the user's details before deleting them so we can log their username
             Optional<UserAccount> targetUserOpt = userAccountRepository.findById(id);
             String targetUsername = targetUserOpt.map(UserAccount::getUsername).orElse("Unknown User (ID: " + id + ")");
 
             userAccountService.deleteUser(id, requesterUsername);
 
-            // NEW: Logs the extracted username instead of the ID
             auditLogService.logAction("USER_DELETED", "Deleted user: " + targetUsername + ". Authorized by: " + requesterUsername);
 
             return ResponseEntity.ok().body("User successfully deleted.");

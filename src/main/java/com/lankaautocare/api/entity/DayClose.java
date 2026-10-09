@@ -7,10 +7,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
-// End-of-day reconciliation of counter takings: what the system recorded for
-// the day next to what Finance counted in the drawer and confirmed with the
-// bank. The "expected" figures are a snapshot taken when the day was closed,
-// so a payment added afterwards shows up as a mismatch.
 @Entity
 @Data
 @Table(name = "day_close")

@@ -2,9 +2,6 @@ package com.lankaautocare.api.security;
 
 import java.util.regex.Pattern;
 
-// Rules for people's names, emails and phone numbers: the public sign-up form
-// and the walk-in customer on a job card or invoice. The frontend checks the
-// same rules as the user types (utils/signupRules.ts); these are the ones that count.
 public final class SignupRules {
 
     // Starts with a letter; then letters, numbers, dots or underscores. No spaces.

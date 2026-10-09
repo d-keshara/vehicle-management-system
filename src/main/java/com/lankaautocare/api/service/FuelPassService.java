@@ -19,9 +19,6 @@ import org.springframework.web.server.ResponseStatusException;
 import java.security.SecureRandom;
 import java.util.*;
 
-// Fuel rewards card: issue a QR card per vehicle and look it up when it is scanned
-// at the pump, so the litres bought earn loyalty points for the card's owner.
-// The card carries no fuel quota — that is the government's National Fuel Pass.
 @Service
 public class FuelPassService {
 
@@ -41,8 +38,6 @@ public class FuelPassService {
 
     public record IssueRequest(String vehicleRegNo, String ownerName) {}
 
-    // The card used to carry a weekly quota by vehicle category. Hibernate's schema
-    // update never drops a column, and the old NOT NULL column would refuse new cards.
     @EventListener(ApplicationReadyEvent.class)
     void dropQuotaCategoryColumn() {
         try {
@@ -65,7 +60,7 @@ public class FuelPassService {
         return out;
     }
 
-    // --- At the pump --------------------------------------------------------------------
+    //  At the pump
 
     // What a scan shows the attendant. Accepts the QR text, the bare code, or (when the
     // camera can't be used) the vehicle number.
@@ -91,7 +86,7 @@ public class FuelPassService {
         return profile;
     }
 
-    // --- Issuing ------------------------------------------------------------------------
+    // Issuing
 
     @Transactional
     public Map<String, Object> issue(IssueRequest req) {
@@ -124,7 +119,7 @@ public class FuelPassService {
         return view(pass);
     }
 
-    // --- helpers ------------------------------------------------------------------------
+    //  helpers
 
     private FuelPass create(String vehicleRegNo, String ownerName, String customerUsername) {
         String vehicle = vehicleRegNo == null ? "" : vehicleRegNo.trim().toUpperCase().replaceAll("\\s+", " ");

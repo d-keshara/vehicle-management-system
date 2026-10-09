@@ -16,9 +16,7 @@ public class EmailService {
     @Autowired
     private JavaMailSender mailSender;
 
-    // Plain-text email. Returns false instead of throwing when mail isn't
-    // configured or the server rejects it, so callers can fall back
-    // (e.g. show a temporary password on screen instead).
+
     public boolean sendPlainEmail(String toEmail, String subject, String body) {
         if (toEmail == null || toEmail.isBlank()) return false;
         try {
@@ -37,8 +35,6 @@ public class EmailService {
         }
     }
 
-    // HTML email with a plain-text alternative. Returns false on any failure
-    // (mail not configured, rejected address...) instead of throwing.
     public boolean sendHtmlEmail(String toEmail, String subject, String html, String plainText) {
         if (toEmail == null || toEmail.isBlank()) return false;
         try {

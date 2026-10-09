@@ -11,15 +11,12 @@ import java.util.Map;
 
 import static com.lankaautocare.api.util.PdfTheme.*;
 
-// Receipt for a fuel purchase at the pump (proposal: "generate bills and
-// receipts for completed fuel purchases"), in the shared document theme.
 @Service
 public class FuelReceiptPdfService {
 
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a");
     private static final Map<String, String> METHOD = Map.of("CASH", "Cash", "CARD", "Card", "QR", "QR payment");
 
-    // FR-2026-000123
     public static String receiptNumber(FuelSale sale) {
         int year = sale.getSaleDate() == null ? java.time.Year.now().getValue() : sale.getSaleDate().getYear();
         return String.format("FR-%d-%06d", year, sale.getSaleId());

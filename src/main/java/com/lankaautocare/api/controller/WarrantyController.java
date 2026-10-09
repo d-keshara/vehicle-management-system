@@ -11,9 +11,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.function.Supplier;
 
-// Customer warranty claims: verify the warranty on an invoice, then replace or
-// refund and raise the supplier return. Finance and the inventory manager handle
-// claims; admins and the owner can read them.
 @RestController
 @RequestMapping("/api/warranty")
 public class WarrantyController {

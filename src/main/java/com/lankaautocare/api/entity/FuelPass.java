@@ -5,9 +5,6 @@ import lombok.Data;
 
 import java.time.LocalDateTime;
 
-// A vehicle's fuel rewards card: the QR code a driver shows at the pump to earn
-// loyalty points on the litres bought. It carries no fuel quota — the government's
-// National Fuel Pass is the only quota, and it is deducted in the official app.
 @Entity
 @Data
 @Table(name = "fuel_pass")

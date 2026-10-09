@@ -16,9 +16,6 @@ import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
-// Parts Inventory (proposal Function 3). Every change to a part's stock goes
-// through here and is written to the stock_movement ledger; low stock raises
-// notifications to the inventory managers.
 @Service
 public class SparePartService {
 

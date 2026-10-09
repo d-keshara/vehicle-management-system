@@ -12,11 +12,8 @@ import java.util.List;
 @Repository
 public interface ServiceBookingRepository extends JpaRepository<ServiceBooking, Long> {
 
-    // Custom query to pull active jobs for the live dashboard
     List<ServiceBooking> findByStatusIn(List<String> statuses);
 
-    // CRM service history: bookings made from the customer's web account, plus
-    // walk-in job cards opened by staff for the customer's vehicle.
     List<ServiceBooking> findByCustomerUsernameOrVehicleRegNoIgnoreCaseOrderByPreferredDateDesc(String customerUsername, String vehicleRegNo);
 
     List<ServiceBooking> findByCustomerUsernameOrderByPreferredDateDesc(String customerUsername);
@@ -25,8 +22,6 @@ public interface ServiceBookingRepository extends JpaRepository<ServiceBooking, 
 
     List<ServiceBooking> findByVehicleRegNoIgnoreCaseAndStatusInOrderByPreferredDateDesc(String vehicleRegNo, Collection<String> statuses);
 
-    // Active bookings that could overlap a window: starting before its end and
-    // no earlier than the longest job could have started (filtered precisely in code).
     @Query("SELECT b FROM ServiceBooking b WHERE b.status IN :statuses AND b.preferredDate < :to AND b.preferredDate >= :earliestStart")
     List<ServiceBooking> findActiveNear(Collection<String> statuses, LocalDateTime earliestStart, LocalDateTime to);
 }

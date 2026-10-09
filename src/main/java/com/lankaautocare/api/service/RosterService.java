@@ -27,9 +27,6 @@ import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
-// Staff Shift & Resource Allocation (proposal Function 6): scheduling with
-// conflict checks, bay/pump allocation, attendance (clock in/out), leave and
-// availability, coverage gaps, and actual worked hours for payroll.
 @Service
 public class RosterService {
 
@@ -223,7 +220,8 @@ public class RosterService {
         out.put("rosteredShifts", shifts.stream().filter(s -> !StaffShift.CANCELLED.equals(s.getStatus())).count());
         out.put("completedShifts", completed.size());
         out.put("absentShifts", shifts.stream().filter(s -> StaffShift.ABSENT.equals(s.getStatus())).count());
-        out.put("lateShifts", completed.stream().filter(StaffShift::isLate).count());
+        // Every late clock-in, including a shift still in progress (matches the attendance log).
+        out.put("lateShifts", shifts.stream().filter(s -> s.getClockInAt() != null && s.isLate()).count());
         out.put("autoClosedShifts", completed.stream().filter(s -> Boolean.TRUE.equals(s.getAutoClosed())).count());
         out.put("openShifts", shifts.stream().filter(s -> Set.of(StaffShift.SCHEDULED, StaffShift.CONFIRMED, StaffShift.CHECKED_IN).contains(s.getStatus())).count());
         out.put("workedHours", Math.round(worked * 10) / 10.0);
@@ -254,6 +252,7 @@ public class RosterService {
         shift.setNotes(trimToNull(req.notes(), 500));
         shift.setStatus(StaffShift.SCHEDULED);
         shift.setCreatedBy(auth.getName());
+        shift.setRosteredAt(LocalDateTime.now());
         StaffShift saved = shiftRepository.save(shift);
 
         auditLogService.logAction("SHIFT_ASSIGNED", describe(saved));
@@ -294,6 +293,8 @@ public class RosterService {
         shift.setShiftType(block.name());
         shift.setAssignment(assignment);
         if (req.notes() != null) shift.setNotes(trimToNull(req.notes(), 500));
+        // A new person or time slot starts counting from now, not from the original booking.
+        if (personChanged || !block.startOn(date).equals(oldStart)) shift.setRosteredAt(LocalDateTime.now());
         // A changed shift has to be acknowledged again.
         shift.setStatus(StaffShift.SCHEDULED);
         StaffShift saved = shiftRepository.save(shift);
@@ -373,7 +374,7 @@ public class RosterService {
         }
         if (!now.isBefore(shift.getScheduledEnd())) throw new IllegalArgumentException("This shift has already ended. Ask your manager to correct your attendance.");
 
-        long minutesAfterStart = Duration.between(shift.getScheduledStart(), now).toMinutes();
+        long minutesAfterStart = Duration.between(shift.getExpectedStart(), now).toMinutes();
         shift.setClockInAt(now);
         shift.setLateMinutes(minutesAfterStart > lateGraceMinutes ? (int) minutesAfterStart : 0);
         shift.setStatus(StaffShift.CHECKED_IN);
@@ -429,7 +430,7 @@ public class RosterService {
         if (out.isAfter(LocalDateTime.now())) throw new IllegalArgumentException("Clock-out can't be in the future.");
 
         String before = shift.getStatus() + " " + shift.getClockInAt() + "–" + shift.getClockOutAt();
-        long minutesAfterStart = Duration.between(shift.getScheduledStart(), in).toMinutes();
+        long minutesAfterStart = Duration.between(shift.getExpectedStart(), in).toMinutes();
         shift.setClockInAt(in);
         shift.setClockOutAt(out);
         shift.setLateMinutes(minutesAfterStart > lateGraceMinutes ? (int) minutesAfterStart : 0);
@@ -460,7 +461,7 @@ public class RosterService {
                     shiftRepository.save(s);
                     auditLogService.logAction("CLOCK_OUT_AUTO", describe(s));
                 }
-            } else if (now.isAfter(s.getScheduledStart().plusHours(noShowHours))) {
+            } else if (now.isAfter(s.getExpectedStart().plusHours(noShowHours))) {
                 s.setStatus(StaffShift.ABSENT);
                 s.setNotes(appendNote(s.getNotes(), "Auto-marked absent: no clock-in within " + noShowHours + "h of the start."));
                 shiftRepository.save(s);
@@ -661,7 +662,7 @@ public class RosterService {
             case StaffShift.CHECKED_IN: return s.isLate() ? "ON_DUTY_LATE" : "ON_DUTY";
             default:
                 if (s.getScheduledStart() == null || now.isBefore(s.getScheduledStart())) return "UPCOMING";
-                return now.isAfter(s.getScheduledStart().plusMinutes(lateGraceMinutes)) ? "NOT_ARRIVED" : "DUE_NOW";
+                return now.isAfter(s.getExpectedStart().plusMinutes(lateGraceMinutes)) ? "NOT_ARRIVED" : "DUE_NOW";
         }
     }
 

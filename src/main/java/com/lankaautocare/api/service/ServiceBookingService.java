@@ -17,9 +17,6 @@ import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
-// Service Booking & Job Management (proposal Function 2): slot-based booking,
-// technician/bay assignment tied to the roster, a strict job status flow with a
-// timeline and customer emails, cancel/reschedule, and vehicle service history.
 @Service
 public class ServiceBookingService {
 
@@ -65,7 +62,7 @@ public class ServiceBookingService {
         return "JOB-" + b.getBookingID();
     }
 
-    // --- Booking ------------------------------------------------------------------
+    //  Booking
 
     @Transactional
     public ServiceBooking createBooking(BookingRequest req) {

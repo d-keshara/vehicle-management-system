@@ -7,9 +7,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
-// A customer's warranty claim on a part bought from us: the warranty is
-// checked against the original invoice, the customer gets a replacement or a
-// refund, and the defective unit goes back to the supplier as an RMA.
 @Entity
 @Data
 @Table(name = "warranty_claim", indexes = @Index(columnList = "invoiceId"))

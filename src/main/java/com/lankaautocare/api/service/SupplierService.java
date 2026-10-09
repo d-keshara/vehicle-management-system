@@ -23,18 +23,6 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-// Supplier master + supplier portal logins.
-//
-// Who does what (segregation of duties, as in a real procurement setup):
-//   - The operational owner of a category onboards its suppliers: the Fuel
-//     Station Supervisor for FUEL, the Inventory Manager for SPARE_PARTS.
-//     System/Super admins can do both. They create the supplier record and
-//     its portal logins, and maintain the profile.
-//   - Finance sets where and when a supplier is paid (bank details, payment
-//     terms), sees every supplier's financial position, and can suspend.
-//     Finance never creates supplier logins, and the onboarding managers
-//     never see or change bank details — so no single person can both add
-//     a payee and direct money to it.
 @Service
 public class SupplierService {
 
@@ -58,9 +46,7 @@ public class SupplierService {
     @Value("${autocare.frontend-url:http://localhost:3000}")
     private String frontendUrl;
 
-    // ------------------------------------------------------------------
     // Permissions
-    // ------------------------------------------------------------------
     private static String currentRole() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null) return "";
@@ -97,9 +83,7 @@ public class SupplierService {
             throw new SecurityException(s.getCompanyName() + " isn't one of your suppliers.");
     }
 
-    // ------------------------------------------------------------------
     // Reads
-    // ------------------------------------------------------------------
     // Full records incl. bank details — Finance / owner.
     public List<Supplier> getAll() {
         return supplierRepository.findAll().stream()
@@ -132,9 +116,8 @@ public class SupplierService {
                 .toList();
     }
 
-    // ------------------------------------------------------------------
+
     // Onboarding (operational managers / admins)
-    // ------------------------------------------------------------------
     @Transactional
     public Supplier create(SupplierRequest req) {
         Set<String> managed = managedCategories();
@@ -198,9 +181,7 @@ public class SupplierService {
         return saved;
     }
 
-    // ------------------------------------------------------------------
     // Finance
-    // ------------------------------------------------------------------
     @Transactional
     public Supplier updatePaymentDetails(Long id, PaymentDetailsRequest req) {
         if (!FINANCE.contains(currentRole())) throw new SecurityException("Only Finance can change payment details.");
@@ -238,9 +219,8 @@ public class SupplierService {
         return s;
     }
 
-    // ------------------------------------------------------------------
     // Portal logins — created by whoever onboards the supplier.
-    // ------------------------------------------------------------------
+
     public List<LoginView> getLogins(Long supplierId) {
         Supplier s = require(supplierId);
         // Finance may look (read-only); managers of the supplier and admins too.
@@ -317,11 +297,6 @@ public class SupplierService {
         return u;
     }
 
-    // "Send login details by email" button. The manager sends back the
-    // temporary password they were just shown; it is emailed only if it
-    // still matches the account's current password AND the account hasn't
-    // replaced it yet — so this can't be used to email any other value, and
-    // it can't leak a password the supplier has already changed.
     public String emailCredentials(Long userId, String temporaryPassword, boolean isReset) {
         UserAccount u = requireSupplierLogin(userId);
         Supplier s = require(u.getSupplierId());
@@ -351,9 +326,9 @@ public class SupplierService {
         return frontendBase() + "/login";
     }
 
-    // ------------------------------------------------------------------
+
     // Rules used by the procurement controllers
-    // ------------------------------------------------------------------
+
     public Supplier require(Long id) {
         if (id == null) throw new RuntimeException("Select a supplier.");
         return supplierRepository.findById(id).orElseThrow(() -> new RuntimeException("Supplier not found."));
@@ -401,10 +376,8 @@ public class SupplierService {
         return name == null ? Optional.empty() : supplierRepository.findByCompanyNameIgnoreCase(name.trim());
     }
 
-    // ------------------------------------------------------------------
     // Financials (Finance / owner) — computed from the payables ledger,
     // which is the single source of truth for money owed.
-    // ------------------------------------------------------------------
     public FinancialsResponse getFinancials() {
         List<AccountsPayable> payables = accountsPayableRepository.findAll();
         List<FuelDelivery> fuel = fuelDeliveryRepository.findAll();
@@ -472,9 +445,8 @@ public class SupplierService {
                 overdueList.size(), fuelInv, partsInv, openValue, openFuel.size() + openParts.size(), credit, outstanding.subtract(credit));
     }
 
-    // ------------------------------------------------------------------
     // One-time migration of existing data (idempotent; runs at startup).
-    // ------------------------------------------------------------------
+
     @Transactional
     public String backfill() {
         int created = 0, linkedLogins = 0, linkedRows = 0, categorized = 0;
@@ -550,9 +522,8 @@ public class SupplierService {
         return summary;
     }
 
-    // ------------------------------------------------------------------
     // helpers
-    // ------------------------------------------------------------------
+
     public static String normalizeCategory(String c) {
         if (c == null || c.isBlank()) return null;
         String n = c.trim().toUpperCase(Locale.ROOT).replace(' ', '_');

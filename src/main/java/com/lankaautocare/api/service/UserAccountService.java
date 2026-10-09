@@ -14,16 +14,10 @@ import java.util.Set;
 @Service
 public class UserAccountService {
 
-    // Every role the system knows. SUPPLIER is not in it: supplier logins are made
-    // from the Suppliers screen. An unknown value (e.g. "MANAGER") used to be saved
-    // as-is, leaving an account no page or endpoint recognised.
     public static final Set<String> ASSIGNABLE_ROLES = Set.of(
             "SUPER_ADMIN", "SYSTEM_ADMIN", "EXECUTIVE_OWNER", "ACCOUNTS_FINANCE_OFFICER", "FUEL_STATION_SUPERVISOR",
             "FUEL_ATTENDANT", "SERVICE_CENTER_MANAGER", "TECHNICIAN", "INVENTORY_MANAGER", "CUSTOMER_RELATIONS_OFFICER", "CUSTOMER");
 
-    // Records that point at an account by its username. Deleting such an account
-    // would let a new sign-up with the same username inherit them (a customer's
-    // bills, profile and fuel passes are looked up by username).
     private static final Map<String, String> USERNAME_REFERENCES = Map.of(
             "CustomerProfile", "username",
             "CustomerInvoice", "customerUsername",
@@ -40,7 +34,7 @@ public class UserAccountService {
     @PersistenceContext
     private EntityManager entityManager;
 
-    // --- STANDARD REGISTRATION LOGIC ---
+    //  STANDARD REGISTRATION LOGIC
     public UserAccount createUserAccount(UserAccount userAccount) {
         if (userAccountRepository.existsByEmail(userAccount.getEmail())) {
             throw new RuntimeException("Error: This email is already registered.");
@@ -55,7 +49,7 @@ public class UserAccountService {
         return userAccountRepository.findAll();
     }
 
-    // --- NEW ENTERPRISE RBAC LOGIC ---
+    //  NEW ENTERPRISE RBAC LOGIC
 
     public UserAccount promoteOrDemoteUser(Long targetUserId, String newRole, String requesterUsername) {
         // Query the live database to prevent stale JWT bypasses
@@ -73,10 +67,7 @@ public class UserAccountService {
             throw new IllegalArgumentException("Unknown role: " + newRole + ".");
         }
 
-        // RULE 0: Supplier logins belong to a supplier company and are created
-        // (with a temporary password) from the Suppliers screen. Turning a
-        // staff/customer account into a supplier here — or a supplier's
-        // external login into staff — would bypass that.
+
         if ("SUPPLIER".equals(newRole) || "SUPPLIER".equals(targetUser.getRole())) {
             throw new SecurityException("Supplier logins are created and managed from the Suppliers screen, not by changing roles.");
         }

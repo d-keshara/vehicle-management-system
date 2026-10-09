@@ -7,9 +7,6 @@ import lombok.Data;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-// One payment against a customer invoice, with its own receipt number.
-// Card details are never stored — only the brand, last 4 digits and the
-// (simulated) gateway reference, per the proposal's PCI-DSS requirement.
 @Entity
 @Data
 @Table(name = "invoice_payment", indexes = @Index(columnList = "paidAt"))

@@ -10,24 +10,16 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.function.Supplier;
 
-// Supplier master records and supplier portal login management.
-// Category rules (e.g., fuel supervisor -> FUEL, inventory manager -> SPARE_PARTS)
-// are handled inside SupplierService; the annotations here act as the outer security gate
-
 @RestController
 @RequestMapping("/api/suppliers")
 public class SupplierController {
 
-    // Roles allowed to onboard or manage suppliers
     private static final String ONBOARDING = "'FUEL_STATION_SUPERVISOR', 'INVENTORY_MANAGER', 'SYSTEM_ADMIN', 'SUPER_ADMIN'";
 
-    // Roles allowed to view staff-level supplier directories and logs
     private static final String STAFF = "'FUEL_STATION_SUPERVISOR', 'INVENTORY_MANAGER', 'SYSTEM_ADMIN', 'SUPER_ADMIN', 'ACCOUNTS_FINANCE_OFFICER', 'EXECUTIVE_OWNER'";
 
     @Autowired
     private SupplierService supplierService;
-
-    // --- READ ENDPOINTS (Directory, Options, Financials) ---
 
     // Staff directory view (excludes sensitive bank account numbers) along with caller permissions.
     @GetMapping("/directory")
@@ -67,8 +59,6 @@ public class SupplierController {
         return handle(() -> supplierService.getStatement(id, false));
     }
 
-    // --- ONBOARDING & MANAGEMENT (Create, Update, Status) ---
-
     // Create a new supplier record categorized under spare parts or fuel.
 
     @PostMapping
@@ -91,8 +81,6 @@ public class SupplierController {
         return handle(() -> supplierService.setStatus(id, request.status(), request.reason()));
     }
 
-    // --- FINANCE: Payment details configuration ---
-
     // Update bank account and payment destination information for a supplier
 
     @PutMapping("/{id}/payment-details")
@@ -100,7 +88,6 @@ public class SupplierController {
     public ResponseEntity<?> updatePaymentDetails(@PathVariable Long id, @RequestBody PaymentDetailsRequest request) {
         return handle(() -> supplierService.updatePaymentDetails(id, request));
     }
-// --- SUPPLIER PORTAL LOGIN MANAGEMENT ---
 
     // View login user accounts associated with a supplier
     @GetMapping("/{id}/logins")
@@ -137,9 +124,6 @@ public class SupplierController {
     public ResponseEntity<?> setLoginActive(@PathVariable Long userId, @RequestBody ActiveRequest request) {
         return handle(() -> supplierService.setLoginActive(userId, Boolean.TRUE.equals(request.active())));
     }
-
-    // --- SUPPLIER PORTAL SELF-SERVICE (For logged-in suppliers viewing their own data) ---
-
 
     // Get the profile view of the currently logged-in supplier company.
     @GetMapping("/me")

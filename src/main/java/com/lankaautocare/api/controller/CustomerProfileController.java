@@ -62,8 +62,6 @@ public class CustomerProfileController {
 
     // --- Signed-in customer ----------------------------------------------------
 
-    // 404 (not 400) when the customer hasn't completed their profile yet, so the
-    // UI can offer the "complete your profile" form.
     @GetMapping("/my-profile")
     @PreAuthorize("hasAuthority('CUSTOMER')")
     public ResponseEntity<?> getMyProfile() {

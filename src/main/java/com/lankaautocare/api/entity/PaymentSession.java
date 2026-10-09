@@ -6,10 +6,7 @@ import lombok.Data;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-// One visit to the payment gateway: created when a customer chooses to pay a
-// bill online, opened on the gateway page by its token, and closed when the
-// payment is approved, fails too many times, is cancelled or times out.
-// It holds what is being paid — never card, account or OTP details.
+
 @Entity
 @Data
 @Table(name = "payment_session", indexes = @Index(columnList = "invoiceId"))

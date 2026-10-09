@@ -18,14 +18,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-// Spots fuel attendants whose habits stand out from everyone else's. The existing
-// checks look at one shift at a time against a fixed tolerance, so someone who stays
-// just inside it every shift is never flagged. This compares each attendant's
-// pattern over the last weeks with the other attendants':
-//   - how often they void sales
-//   - how much cash they are short per shift
-//   - how many litres leave the pump per shift without being recorded as a sale
-// It only raises a question for Finance to look into; it doesn't accuse anyone.
 @Service
 public class AttendantAnomalyService {
 

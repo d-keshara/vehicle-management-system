@@ -28,10 +28,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-// Predicts when each spare part and fuel tank will run out, and the last day to
-// order so the delivery lands before it does. The existing low-stock alert only
-// fires once stock has already dropped below a fixed minimum; this looks ahead
-// using how fast the item is actually being used and how long suppliers take.
 @Service
 public class StockForecastService {
 
@@ -49,14 +45,7 @@ public class StockForecastService {
     // How much later usage counts compared with earlier usage (see Stats).
     private static final double HALF_LIFE_DAYS = 7;
 
-    //   key/name          part code and name, or fuel type
-    //   dailyUsage        recent-weighted units (or litres) used per day
-    //   daysLeft          stock / dailyUsage; null when nothing was used
-    //   leadTimeDays      supplier's usual delivery time (from past orders where known)
-    //   orderBy           last day to order so it arrives with the safety margin to spare
-    //   onOrder           quantity already ordered and not yet received
-    //   suggestedOrder    enough for 30 days after the delivery arrives
-    //   confidence        LOW / MEDIUM / HIGH, from how much history there is
+
     public record Forecast(String key, String name, String unit, double stock, double dailyUsage, Double daysLeft,
                            LocalDate runsOutOn, double leadTimeDays, String leadTimeSource, LocalDate orderBy,
                            double onOrder, double suggestedOrder, String status, String confidence, int daysOfHistory) {}

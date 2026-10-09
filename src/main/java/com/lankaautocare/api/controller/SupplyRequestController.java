@@ -20,8 +20,7 @@ import org.springframework.web.bind.annotation.*;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
-// REST Controller for managing Spare-Parts Purchase Orders (Supply Requests).
-// Suppliers are picked from the supplier master database.
+
 @RestController
 @RequestMapping("/api/supply")
 public class SupplyRequestController {
@@ -41,17 +40,11 @@ public class SupplyRequestController {
     @Autowired
     private AuditLogService auditLogService;
 
-    // Only these fields come from the client. Binding the entity directly
-    // let a caller send an id (overwriting another order) or a status.
-    // DTO records to capture only expected incoming fields securely from the client.
     public record OrderRequest(Long supplierId, String partCode, Integer quantityRequested, Double agreedUnitPrice) {}
     public record DispatchRequest(Double confirmedUnitPrice) {}
     public record CancelRequest(String reason) {}
     public record ReceiveRequest(Double newRetailPrice) {}
 
-    // 1. Fetch orders. A supplier sees only its own company's orders
-    // (matched by supplier id, not by a name string); Finance sees all of
-    // them read-only, since every order is a future liability.
     @GetMapping
     @PreAuthorize("hasAnyAuthority('INVENTORY_MANAGER', 'SUPPLIER', 'ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN', 'EXECUTIVE_OWNER')")
     public ResponseEntity<?> getRequests() {
@@ -110,12 +103,6 @@ public class SupplyRequestController {
         return ResponseEntity.ok(supplyRequestRepository.save(order));
     }
 
-    // 3. Supplier dispatches order — and CONFIRMS the real price here. The
-    // manager's "Agreed Unit Price" when placing the order is only a target
-    // estimate; the supplier is the one who actually knows their real cost,
-    // so this is where that number becomes authoritative. If the supplier
-    // doesn't send a price (no change needed), the manager's original
-    // estimate is kept as-is.
     @Transactional
     @PutMapping("/{id}/dispatch")
     @PreAuthorize("hasAnyAuthority('SUPPLIER', 'SUPER_ADMIN')")
@@ -159,7 +146,6 @@ public class SupplyRequestController {
         return ResponseEntity.ok(supplyRequestRepository.save(req));
     }
 
-    // 3b. Manager cancels an order before it is dispatched by the supplier.
     @Transactional
     @PutMapping("/{id}/cancel")
     @PreAuthorize("hasAnyAuthority('INVENTORY_MANAGER', 'SUPER_ADMIN')")
@@ -187,7 +173,6 @@ public class SupplyRequestController {
         return ResponseEntity.ok(saved);
     }
 
-    // 4. Manager receives order -> Triggers Inventory update & Finance Accounts Payable automation.
     @Transactional
     @PutMapping("/{id}/receive")
     @PreAuthorize("hasAnyAuthority('INVENTORY_MANAGER', 'SUPER_ADMIN')")

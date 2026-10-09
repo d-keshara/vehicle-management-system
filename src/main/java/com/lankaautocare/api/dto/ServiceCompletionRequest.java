@@ -7,7 +7,6 @@ public class ServiceCompletionRequest {
     private Map<Long, Integer> partsUsed;
     private String technicianNotes;
 
-    // NEW: Capture the labor charge from the frontend
     private Double laborCharge;
 
     public Map<Long, Integer> getPartsUsed() {

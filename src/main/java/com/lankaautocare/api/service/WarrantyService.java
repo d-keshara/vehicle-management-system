@@ -19,9 +19,6 @@ import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-// Warranty & RMA (proposal Function 5): verify a part's warranty against the
-// invoice it was sold on, then settle the customer's claim with a replacement
-// or a refund and raise the supplier return for the defective unit.
 @Service
 public class WarrantyService {
 

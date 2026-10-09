@@ -8,10 +8,6 @@ import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
-// Writes a single-sheet Excel workbook (.xlsx) without any extra library: an
-// .xlsx file is a zip of a few small XML parts. Text goes in as inline
-// strings; BigDecimal / Double cells are real numbers formatted as money and
-// Integer / Long cells as plain numbers, so Excel can sum and sort them.
 public final class XlsxWriter {
 
     // Cell styles (indexes into cellXfs in styles.xml).

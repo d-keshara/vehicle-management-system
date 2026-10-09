@@ -17,8 +17,6 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.*;
 
-// Daily expense log (proposal Function 5 "Expense & Procurement"): running
-// costs paid on the spot, by category. Entries are voided, never deleted.
 @Service
 public class ExpenseService {
 

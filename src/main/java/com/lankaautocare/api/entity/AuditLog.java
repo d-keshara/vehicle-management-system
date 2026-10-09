@@ -14,13 +14,13 @@ public class AuditLog {
     private Long id;
 
     @Column(nullable = false)
-    private String action; // e.g., "CREATE_POS_TRANSACTION", "DELETE_USER"
+    private String action;
 
     @Column(nullable = false, length = 500)
-    private String description; // e.g., "Processed checkout for customer: John Doe"
+    private String description;
 
     @Column(nullable = false)
-    private String performedBy; // Captures the exact username from the JWT token
+    private String performedBy;
 
     @Column(nullable = false)
     private LocalDateTime timestamp;

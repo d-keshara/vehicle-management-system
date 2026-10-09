@@ -12,9 +12,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.function.Supplier;
 
-// Demo payment gateway: a customer starts a checkout for one of their bills,
-// then the gateway page reads the session, pays or cancels it. Each session
-// belongs to the customer who created it (checked in PaymentGatewayService).
+
 @RestController
 @RequestMapping("/api")
 @PreAuthorize("hasAuthority('CUSTOMER')")

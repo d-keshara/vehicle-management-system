@@ -15,11 +15,6 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 
-// The demo payment gateway. It works the way a hosted checkout does: the
-// merchant side creates a session for an amount, the customer is sent to the
-// gateway page with the session token, picks a method (card, online banking
-// or mobile wallet) and pays; the result comes back to the invoice.
-// No real money moves — SimulatedGateway decides approvals.
 @Service
 public class PaymentGatewayService {
 
@@ -40,8 +35,6 @@ public class PaymentGatewayService {
                              String bankCode, String accountType, String accountNumber, String accountHolder,
                              String walletProvider, String mobileNumber, String otp) {}
 
-    // Start a checkout for the signed-in customer's bill. When loyalty points
-    // cover everything there is nothing to charge, so the bill is settled at once.
     public Map<String, Object> createSession(Long invoiceId, CheckoutRequest req) {
         InvoiceService.Checkout checkout = invoiceService.prepareOnlineCheckout(invoiceId, req.amount(), req.pointsToRedeem());
 
@@ -149,7 +142,7 @@ public class PaymentGatewayService {
         return describe(s);
     }
 
-    // --- helpers ----------------------------------------------------------------------
+    //  helpers
 
     private Map<String, Object> declined(PaymentSession s, String reason) {
         s.setFailedAttempts(s.getFailedAttempts() + 1);

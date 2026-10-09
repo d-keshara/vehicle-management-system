@@ -15,9 +15,7 @@ import java.util.function.Supplier;
 @RequestMapping("/api/complaints")
 public class ComplaintController {
 
-    // Staff who work the ticket queue: the CRO desk plus the departments that
-    // tickets are auto-routed to (FUEL, FINANCE, SERVICE, WEB). Which tickets each
-    // of them may see or act on is enforced in ComplaintService.
+
     private static final String HANDLERS =
             "'CUSTOMER_RELATIONS_OFFICER', 'FUEL_STATION_SUPERVISOR', 'ACCOUNTS_FINANCE_OFFICER', " +
             "'SERVICE_CENTER_MANAGER', 'SYSTEM_ADMIN', 'SUPER_ADMIN'";

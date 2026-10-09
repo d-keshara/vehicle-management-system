@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-// CORS is handled globally by SecurityConfig's CorsConfigurationSource.
 @RestController
 @RequestMapping("/api/pumps")
 public class PumpAssignmentController {
@@ -62,8 +61,8 @@ public class PumpAssignmentController {
         return ResponseEntity.ok(pumpShiftService.getAllHandovers());
     }
 
-    // Finance approves a counted shift. A note is required when cash or
-    // meter variance is outside tolerance.
+    // Finance approves a counted shift. A note is required when cash or meter variance is outside tolerance.
+
     @PutMapping("/handovers/{id}/approve")
     @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
     public ResponseEntity<?> approveHandover(@PathVariable Long id, @RequestBody(required = false) ReviewRequest request) {

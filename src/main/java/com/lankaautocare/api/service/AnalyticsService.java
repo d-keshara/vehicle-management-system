@@ -12,9 +12,6 @@ import java.time.LocalDateTime;
 import java.time.format.TextStyle;
 import java.util.*;
 
-// Figures for the dashboards, worked out from the books rather than typed in:
-// money actually received (workshop bills, counter sales, fuel), the state of
-// the workshop, what is owed to suppliers and by customers, and fuel volumes.
 @Service
 public class AnalyticsService {
 
@@ -166,7 +163,7 @@ public class AnalyticsService {
         return result;
     }
 
-    // --- helpers ----------------------------------------------------------------------
+    // helpers
 
     // Counter sales are counted from the POS transaction, so their invoice payments
     // are left out here; only workshop bills are taken from the payment records.

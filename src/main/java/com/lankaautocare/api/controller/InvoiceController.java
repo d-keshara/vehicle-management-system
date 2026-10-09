@@ -16,8 +16,6 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDate;
 import java.util.function.Supplier;
 
-// Customer billing. Who may see or pay which invoice is enforced in InvoiceService
-// (finance collects; a customer sees and pays only their own bills).
 @RestController
 @RequestMapping("/api/invoices")
 public class InvoiceController {

@@ -18,9 +18,6 @@ import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-// Available company funds (cash on hand + bank): the opening balance Finance
-// entered, plus everything received, minus everything paid out since then —
-// expenses included. Uses the same money flow as the Financial Summary report.
 @Service
 public class FundsService {
 

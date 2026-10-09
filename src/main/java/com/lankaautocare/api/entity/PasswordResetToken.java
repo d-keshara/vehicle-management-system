@@ -5,9 +5,6 @@ import lombok.Data;
 
 import java.time.LocalDateTime;
 
-// A single-use "forgot password" code (6 digits, emailed). Only a BCrypt
-// hash of the code is stored (column kept as tokenHash for existing
-// databases), and wrong guesses are counted so the code can't be brute-forced.
 @Entity
 @Data
 @Table(name = "password_reset_token", indexes = @Index(columnList = "tokenHash", unique = true))

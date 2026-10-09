@@ -20,17 +20,12 @@ public class FuelTankController {
     @Autowired
     private FuelTankService fuelTankService;
 
-    // Typed request bodies instead of raw Map<String, Object> — a missing or
-    // malformed field now gets a clear validation message instead of a
-    // NullPointerException/NumberFormatException whose raw message isn't fit
-    // to show a user.
     public record PriceUpdateRequest(Double pricePerLiter) {}
     public record CreateTankRequest(String fuelType, Double capacity) {}
     public record ReorderLevelRequest(Double reorderLevel) {}
     public record DipRequest(Double measuredStock, Boolean adjustBookStock, String note) {}
 
-    // Handles the live sync polling from the dashboard - ATTENDANTS CAN VIEW.
-    // Finance reads it too: wet-stock losses are a financial loss.
+
     @GetMapping
     @PreAuthorize("hasAnyAuthority('FUEL_ATTENDANT', 'FUEL_STATION_SUPERVISOR', 'SUPER_ADMIN', 'EXECUTIVE_OWNER', 'ACCOUNTS_FINANCE_OFFICER')")
     public ResponseEntity<List<FuelTank>> getAllTanks() {
@@ -72,8 +67,6 @@ public class FuelTankController {
         }
     }
 
-    // NEW: without this there was no way to ever add a tank for a new fuel
-    // type — only Petrol 92 (or whatever was originally seeded) could exist.
     @PostMapping
     @PreAuthorize("hasAnyAuthority('FUEL_STATION_SUPERVISOR', 'SUPER_ADMIN')")
     public ResponseEntity<?> createTank(@RequestBody CreateTankRequest request) {
@@ -85,14 +78,6 @@ public class FuelTankController {
         }
     }
 
-    // The old POST /refill is gone on purpose: it added stock with no
-    // purchase order and no supplier invoice. Stock now arrives only via
-    // /api/fuel-deliveries/{id}/receive; corrections go through a dip.
-
-    // NEW: without this, pricePerLiter can never move off its 0.0 default,
-    // and every sale attempt at the pump is permanently rejected by
-    // FuelSaleService's pricing check. Supervisor-only — pricing is
-    // a supervisor decision, not something an attendant should be able to set.
     @PutMapping("/{tankId}/price")
     @PreAuthorize("hasAnyAuthority('FUEL_STATION_SUPERVISOR', 'SUPER_ADMIN')")
     public ResponseEntity<?> updatePrice(@PathVariable Long tankId, @RequestBody PriceUpdateRequest request) {

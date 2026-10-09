@@ -30,19 +30,12 @@ public class UserAccount {
     @Column(nullable = false, unique = true)
     private String email;
 
-    // For SUPPLIER logins: the supplier company this person works for.
-    // Every supplier-portal action is scoped to this company.
     @Column(nullable = true)
     private Long supplierId;
 
-    // Deactivated accounts can't log in, and tokens they already hold stop
-    // working on the next request. Nullable so existing rows survive
-    // ddl-auto=update; null means active.
     @Column(nullable = true)
     private Boolean active = true;
 
-    // Set when someone else chose the password (a new supplier login, or a
-    // reset). The user must replace it before doing anything else.
     @Column(nullable = true)
     private Boolean mustChangePassword = false;
 
@@ -82,7 +75,3 @@ public class UserAccount {
     }
 }
 
-// Strict Architecture Roles:
-// SUPER_ADMIN, EXECUTIVE_OWNER, SYSTEM_ADMIN, CUSTOMER_RELATIONS_OFFICER,
-// INVENTORY_MANAGER, SERVICE_CENTER_MANAGER, FUEL_STATION_SUPERVISOR,
-// ACCOUNTS_FINANCE_OFFICER, TECHNICIAN, SUPPLIER, CUSTOMER

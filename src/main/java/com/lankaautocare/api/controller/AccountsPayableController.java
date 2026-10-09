@@ -34,8 +34,7 @@ public class AccountsPayableController {
     @PostMapping("/add")
     @PreAuthorize("hasAnyAuthority('ACCOUNTS_FINANCE_OFFICER', 'SUPER_ADMIN')")
     public ResponseEntity<?> addInvoice(@RequestBody AccountsPayable invoice) {
-        // A new bill starts unpaid: payments are only ever recorded through
-        // /pay, which keeps the payment history (who paid what, when).
+
         String payee = invoice.getSupplierName() == null ? "" : invoice.getSupplierName().trim();
         if (invoice.getSupplierId() == null && (payee.length() < 2 || payee.length() > 120))
             return ResponseEntity.badRequest().body("Enter who the bill is from (2 to 120 characters).");
@@ -54,9 +53,6 @@ public class AccountsPayableController {
         invoice.setPaymentHistory(new java.util.ArrayList<>());
         invoice.setStatus("UNPAID");
 
-        // Link the bill to the supplier master: by id if the client sent one,
-        // otherwise by an exact company-name match. Bills from payees that
-        // aren't registered suppliers (utilities etc.) stay unlinked.
         try {
             if (invoice.getSupplierId() != null) {
                 var supplier = supplierService.require(invoice.getSupplierId());

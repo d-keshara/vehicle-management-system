@@ -17,8 +17,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-// The loyalty programme's rules (earn rate + tier thresholds), stored in the
-// database so the CRO can change them without a code change or restart.
 @Service
 public class LoyaltySettingsService {
 
@@ -59,8 +57,6 @@ public class LoyaltySettingsService {
         return get().getRupeesPerPoint();
     }
 
-    // Rate changes apply to bills paid from now on. Threshold changes re-tier every
-    // customer immediately (tiers are derived from lifetime points, not stored).
     @Transactional
     public Map<String, Object> update(LoyaltySettings changes) {
         int rate = changes.getRupeesPerPoint();

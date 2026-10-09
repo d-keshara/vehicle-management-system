@@ -27,10 +27,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 
-// Finance controls (proposal Function 5): the end-of-day reconciliation of
-// counter takings ("Reconcile Payments") and the risk / fraud alerts shown on
-// the finance dashboard. Forecourt cash is reconciled separately through the
-// fuel shift handovers, so only invoice payments and expenses are covered here.
 @Service
 public class FinanceControlService {
 
@@ -72,7 +68,7 @@ public class FinanceControlService {
         }
     }
 
-    // --- Day-close reconciliation ---------------------------------------------------
+    // Day-close reconciliation
 
     // System totals next to the counted/confirmed ones for a day.
     public Map<String, Object> reconciliation(LocalDate day) {
@@ -139,7 +135,7 @@ public class FinanceControlService {
         return saved;
     }
 
-    // --- Risk & fraud alerts --------------------------------------------------------
+    //  Risk & fraud alerts
 
     // Computed fresh from the books each time, most serious first.
     public List<Map<String, Object>> alerts() {
@@ -248,7 +244,7 @@ public class FinanceControlService {
         return alerts;
     }
 
-    // --- helpers ----------------------------------------------------------------------
+    //  helpers
 
     private Expected expected(LocalDate day) {
         return expected(day,

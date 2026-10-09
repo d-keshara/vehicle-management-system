@@ -16,9 +16,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.*;
 
-// Loyalty & membership: earning points on paid service bills and on fuel bought
-// with the rewards card, CRO adjustments,
-// the points ledger, and the membership overview for the CRM desk.
 @Service
 public class LoyaltyService {
 
@@ -32,11 +29,8 @@ public class LoyaltyService {
     @Autowired private AuditLogService auditLogService;
     @Autowired private LoyaltySettingsService settingsService;
 
-    // --- Earning -----------------------------------------------------------------
+    //  Earning
 
-    // Called when a service bill is paid. Each booking is credited at most once, so
-    // this is also safe to re-run from the sync below. Returns the points awarded
-    // (0 when already credited, too small, or not matched to a customer).
     @Transactional
     public int awardServicePoints(ServiceBooking booking) {
         return awardServicePoints(booking, booking.getNetTotal());
@@ -59,8 +53,6 @@ public class LoyaltyService {
         return points;
     }
 
-    // Fuel bought with the rewards card: points per litre as set by the CRO. Each sale
-    // is credited at most once. Returns the points awarded.
     @Transactional
     public int awardFuelPoints(FuelSale sale, CustomerProfile customer) {
         int perLitre = settingsService.get().getFuelPointsPerLitre();
@@ -75,8 +67,6 @@ public class LoyaltyService {
         return points;
     }
 
-    // A voided fuel sale takes its points back. Points already spent can't be taken
-    // back, so at most the current balance is removed.
     @Transactional
     public void reverseFuelPoints(FuelSale sale) {
         Optional<LoyaltyTransaction> earned = transactionRepository.findFirstByFuelSaleIdAndType(sale.getSaleId(), LoyaltyTransaction.FUEL_EARNED);
@@ -88,14 +78,12 @@ public class LoyaltyService {
         apply(profile, LoyaltyTransaction.FUEL_REVERSED, -points, null, sale.getSaleId(), "Fuel sale #" + sale.getSaleId() + " was voided");
     }
 
-    // --- Redeeming ------------------------------------------------------------------
+    //  Redeeming
 
     public double pointValue() {
         return settingsService.get().getPointValue();
     }
 
-    // Spend points against a bill. Only the available balance goes down — lifetime
-    // points (which decide the tier) are untouched, so redeeming never costs a tier.
     @Transactional
     public void redeem(CustomerProfile customer, int points, String reference) {
         if (points <= 0) throw new IllegalArgumentException("Enter the number of points to redeem.");
@@ -142,7 +130,7 @@ public class LoyaltyService {
         return result;
     }
 
-    // --- CRO adjustments -----------------------------------------------------------
+    //  CRO adjustments
 
     // Goodwill bonus (e.g. compensation for a complaint) or a correction. Positive
     // adjustments count towards membership tier; negative ones reverse it.
@@ -163,7 +151,7 @@ public class LoyaltyService {
         return profile;
     }
 
-    // --- Reads -----------------------------------------------------------------------
+    //  Reads
 
     public List<LoyaltyTransaction> transactionsFor(Long customerId) {
         return transactionRepository.findByCustomerCustomerIDOrderByCreatedAtDesc(customerId);
@@ -212,7 +200,7 @@ public class LoyaltyService {
         return out;
     }
 
-    // --- helpers -------------------------------------------------------------------------
+    //  helpers
 
     private Optional<CustomerProfile> matchCustomer(ServiceBooking booking) {
         Optional<CustomerProfile> profile = Optional.empty();

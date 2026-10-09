@@ -28,10 +28,6 @@ public class PumpAssignment {
     @Column(nullable = true)
     private LocalDateTime shiftEndedAt;
 
-    // Pump totalizer (cumulative liters) readings. The meter never goes
-    // backwards, so closing - opening is the fuel that physically left the
-    // pump during the shift, independent of what was typed into the POS.
-    // Nullable for shifts opened before meter readings were recorded.
     @Column(nullable = true)
     private Double openingMeterReading;
 

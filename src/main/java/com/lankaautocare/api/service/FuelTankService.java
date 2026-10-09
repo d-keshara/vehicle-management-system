@@ -39,13 +39,9 @@ public class FuelTankService {
     @Autowired
     private FuelPriceHistoryRepository fuelPriceHistoryRepository;
 
-    // A dip variance is acceptable up to this % of the liters sold since the
-    // previous dip (the usual wet-stock rule of thumb is ~0.5% of throughput)...
     @Value("${autocare.fuel.dip-tolerance-percent:0.5}")
     private double dipTolerancePercent;
 
-    // ...but never tighter than this many liters, to allow for dip-stick
-    // reading error and temperature expansion on a quiet day.
     @Value("${autocare.fuel.dip-tolerance-min-liters:20}")
     private double dipToleranceMinLiters;
 
@@ -54,18 +50,6 @@ public class FuelTankService {
         return fuelTankRepository.findAll();
     }
 
-    // Stock only enters a tank through a received fuel delivery
-    // (FuelDeliveryController.receiveDelivery), which also raises the
-    // supplier invoice. The old manual "refill" let stock appear with no
-    // purchase order and no bill; genuine corrections now go through a dip
-    // reading with an audited book-stock adjustment instead.
-
-    // NEW: There was previously no way to create a tank for a new fuel type
-    // at all — only GET (list) and POST /refill (top up an EXISTING tank by
-    // ID) existed. That's why only Petrol 92 ever showed up: it's whatever
-    // was in the original seed data, and Petrol 95 / Auto Diesel / Super
-    // Diesel — all of which the POS page's fuel-type dropdown already
-    // assumes exist — had no way to ever be added.
     public FuelTank createTank(String fuelType, Double capacity) {
         if (fuelType == null || fuelType.isBlank()) {
             throw new RuntimeException("Fuel type is required.");
@@ -85,10 +69,6 @@ public class FuelTankService {
         return fuelTankRepository.save(tank);
     }
 
-    // NEW: There was previously no way to ever set a tank's price — it
-    // defaulted to 0.0 and stayed there forever, which made every sale
-    // attempt fail with "Pricing Error: Fuel price is not configured."
-    // Restricted to supervisors at the controller level (@PreAuthorize).
     @Transactional
     public FuelTank updatePrice(Long tankId, BigDecimal newPrice) {
         if (!Money.isPositive(newPrice)) {
@@ -102,9 +82,6 @@ public class FuelTankService {
         return fuelTankRepository.save(tank);
     }
 
-    // The single way a pump price changes: records the history row and the
-    // audit entry, then sets the price. The caller saves the tank (it may be
-    // part of a bigger transaction, e.g. receiving a delivery).
     public void applyPriceChange(FuelTank tank, BigDecimal newPrice, String source, String reference) {
         // Catches a slipped digit (e.g. 35000 for 350) from either a manual change or a delivery.
         if (newPrice.compareTo(MAX_PRICE_PER_LITRE) > 0) {
@@ -151,10 +128,6 @@ public class FuelTankService {
         return tankDipReadingRepository.findTop100ByOrderByIdDesc();
     }
 
-    // Record a physical dip and compare it with book stock. Book stock is
-    // only corrected when the supervisor explicitly asks for it, with a
-    // reason — a variance is evidence, and silently overwriting it would
-    // hide exactly the losses this check exists to catch.
     @Transactional
     public TankDipReading recordDip(Long tankId, Double measuredStock, boolean adjustBookStock, String note) {
         FuelTank tank = fuelTankRepository.findByIdForUpdate(tankId)

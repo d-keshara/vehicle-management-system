@@ -8,13 +8,7 @@ import java.io.ByteArrayOutputStream;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
-// One look for every PDF the system produces (receipts, pay slips, fuel
-// receipts, finance reports): the navy banner with a rose rule, card-style
-// detail blocks, striped tables and a footer with page numbers.
-//
-// Everything is laid out with tables and paragraphs in normal document flow —
-// nothing is placed at fixed coordinates except the footer, which sits inside
-// the bottom margin — so content can't overlap however long it gets.
+
 public final class PdfTheme {
 
     public static final Color NAVY = new Color(10, 20, 48);
@@ -73,7 +67,7 @@ public final class PdfTheme {
         return out.toByteArray();
     }
 
-    // --- Text ---------------------------------------------------------------------
+    //  Text
 
     public static Font font(float size, boolean bold, Color color) {
         return FontFactory.getFont(bold ? FontFactory.HELVETICA_BOLD : FontFactory.HELVETICA, size, color);
@@ -113,8 +107,7 @@ public final class PdfTheme {
         return p;
     }
 
-    // --- Banner -------------------------------------------------------------------
-
+    //  Banner
     private static PdfPTable banner(String docType, String docNumber) throws DocumentException {
         PdfPTable t = new PdfPTable(new float[]{3, 2});
         t.setWidthPercentage(100);
@@ -160,7 +153,7 @@ public final class PdfTheme {
         return t;
     }
 
-    // --- Detail cards -----------------------------------------------------------
+    //  Detail cards
 
     // Side-by-side cards, e.g. "Billed to" next to "Details".
     public static PdfPTable cards(Block... blocks) throws DocumentException {
@@ -204,7 +197,7 @@ public final class PdfTheme {
         return cards(java.util.Arrays.stream(labelValue).map(s -> new Block(s[0], s[1])).toArray(Block[]::new));
     }
 
-    // --- Tables -------------------------------------------------------------------
+    //  Tables
 
     // A full-width table whose navy header row repeats on every page.
     public static PdfPTable table(float[] widths, String[] headers, int[] aligns) throws DocumentException {

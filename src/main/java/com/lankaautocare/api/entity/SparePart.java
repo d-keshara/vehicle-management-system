@@ -14,10 +14,6 @@ public class SparePart {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long partID;
 
-    // Optimistic locking (proposal NFR): two jobs/sales taking the same part at
-    // the same moment can no longer overwrite each other's stock change — the
-    // second one fails with a conflict and is retried instead of losing units.
-    // Primitive + column default so existing rows start at 0.
     @Version
     @Column(nullable = false, columnDefinition = "BIGINT NOT NULL DEFAULT 0")
     private long version;
@@ -36,15 +32,6 @@ public class SparePart {
     @Column(nullable = false)
     private BigDecimal unitPrice;
 
-    // What we pay the supplier — distinct from unitPrice (what we charge the
-    // customer). Previously there was only one price field on this entity,
-    // which meant a restock's "Agreed Unit Price" had nothing accurate to
-    // default from and ended up pre-filled with the RETAIL price instead —
-    // a purchase order that silently matched the sale price has zero margin
-    // and misrepresents true cost of goods in the payables ledger. This gets
-    // updated automatically whenever a purchase order for this part is
-    // received (see SparePartService.receivePurchase), so it reflects
-    // the most recent real price actually paid, not a guess.
     @Column(nullable = true)
     private BigDecimal costPrice;
 

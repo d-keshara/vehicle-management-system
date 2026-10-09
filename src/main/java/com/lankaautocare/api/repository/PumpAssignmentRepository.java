@@ -20,9 +20,7 @@ public interface PumpAssignmentRepository extends JpaRepository<PumpAssignment, 
 
     List<PumpAssignment> findByStatusAndShiftStartedAtBefore(String status, LocalDateTime cutoff);
 
-    // Closing a shift takes an exclusive lock on it; recording or voiding a
-    // sale takes a shared one. A sale therefore can't land in a shift in the
-    // middle of being closed (and silently miss the reconciliation).
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT a FROM PumpAssignment a WHERE a.pumpNumber = :pumpNumber AND a.status = 'ACTIVE'")
     List<PumpAssignment> findActiveByPumpForUpdate(@Param("pumpNumber") Integer pumpNumber);
@@ -42,7 +40,5 @@ public interface PumpAssignmentRepository extends JpaRepository<PumpAssignment, 
     // Latest known meter reading for a pump — the floor for the next opening reading.
     Optional<PumpAssignment> findFirstByPumpNumberAndClosingMeterReadingIsNotNullOrderByIdDesc(Integer pumpNumber);
 
-    // The shift that followed this one on the same pump (if any) — its
-    // opening reading is the ceiling for a late closing reading.
     Optional<PumpAssignment> findFirstByPumpNumberAndIdGreaterThanOrderByIdAsc(Integer pumpNumber, Long id);
 }

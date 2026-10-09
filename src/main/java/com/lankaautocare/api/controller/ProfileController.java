@@ -12,8 +12,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.function.Supplier;
 
-// Profile pages. Everyone can read and update their own; administrators and
-// the owner can open anyone's (read-only).
 @RestController
 @RequestMapping("/api/profile")
 public class ProfileController {

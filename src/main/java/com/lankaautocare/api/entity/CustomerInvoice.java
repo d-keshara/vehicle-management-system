@@ -6,10 +6,6 @@ import lombok.Data;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-// A bill to a customer: one per completed workshop job or POS sale. Payments
-// (cash, card, online, loyalty points) are recorded against it as
-// InvoicePayment rows. Money is BigDecimal; @Version stops two cashiers
-// recording payments on the same bill at once.
 @Entity
 @Data
 @Table(name = "customer_invoice", uniqueConstraints = @UniqueConstraint(columnNames = {"sourceType", "sourceId"}))
@@ -30,14 +26,12 @@ public class CustomerInvoice {
     @Column(nullable = false, columnDefinition = "BIGINT NOT NULL DEFAULT 0")
     private long version;
 
-    // INV-2026-00012 (set right after the first save, from the id).
     @Column(unique = true, length = 20)
     private String invoiceNumber;
 
     @Column(nullable = false, length = 20)
     private String sourceType;
 
-    // ServiceBooking.bookingID or RetailTransaction.transactionId.
     @Column(nullable = false)
     private Long sourceId;
 
@@ -80,8 +74,6 @@ public class CustomerInvoice {
 
     private LocalDateTime paidAt;
 
-    // The methods used on this bill so far, e.g. "Loyalty points, Online card"
-    // (kept on the invoice so lists can show it without loading every payment).
     @Column(length = 120)
     private String paidVia;
 
